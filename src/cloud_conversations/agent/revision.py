@@ -133,6 +133,7 @@ def build_replacement(
         settings=settings,
     )
     record_revision(owner_id, new_run, old.run_id, old.description_version, version, change)
+    store.copy_run_keys(old.run_id, new_run)
     sequential.execute(new_run, adapter, settings)
     return new_run
 

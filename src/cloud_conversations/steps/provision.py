@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 import cloud_conversations.db.store as store
 from cloud_conversations import audit
+from cloud_conversations.adapter import run_keys
 from cloud_conversations.adapter.errors import (
     AdapterTimeoutError,
     CapacityError,
@@ -294,6 +295,7 @@ def boot(ctx: StepContext, args: dict) -> dict:
                 flavor=flavor,
                 security_groups=_security_groups_for(ctx, step_id, args),
                 expires_at=ctx.outputs.get("lease_end"),
+                authorized_keys=tuple(k.public_key for k in store.run_keys(ctx.run_id)),
                 run_id=ctx.run_id,
                 idempotency_key=ikey,
             )
@@ -440,6 +442,7 @@ def wait_ssh(ctx: StepContext, args: dict) -> dict:
             },
             owner_id=ctx.owner_id,
         )
+        run_keys.install(ctx.adapter, ctx.site, ctx.run_id, connection, ctx.settings.install_call_s)
         return {"connection": connection.model_dump()}
 
     except StepError:

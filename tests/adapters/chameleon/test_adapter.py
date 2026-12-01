@@ -31,7 +31,7 @@ from cloud_conversations.adapter.errors import (
 )
 from cloud_conversations.config import resource_name
 from cloud_conversations.schema.search import NodeQuery
-from tests.conftest import FAST, PUBLISHED_CONFIG
+from tests.conftest import BOBS_KEY, FAST, PUBLISHED_CONFIG
 from tests.loopback import node, page, serving
 
 
@@ -780,17 +780,19 @@ def test_boot_tags_the_instance_with_the_idempotency_key(chameleon, stubs, run_i
     assert meta["cc_system_key"] == system_key.current().fingerprint
 
 
-def test_boot_adds_the_system_key_through_user_data(chameleon, stubs, run_id):
+def test_boot_adds_the_system_key_and_others_keys_through_user_data(chameleon, stubs, run_id):
     chameleon.launch_instance(
         "CHI@UC", image_id="img-2204", keypair_name="cc-keypair", name="cc-x",
-        reservation_id="res-1", run_id=run_id, idempotency_key="k1",
+        reservation_id="res-1", authorized_keys=(f"{BOBS_KEY} #1: laptop",),
+        run_id=run_id, idempotency_key="k1",
     )
     kwargs = stubs.nova.create_kwargs[0]
     assert kwargs["key_name"] == "cc-keypair"
     assert kwargs["userdata"] == (
         "#cloud-config\n"
         "ssh_authorized_keys:\n"
-        f"  - ssh-rsa {system_key.current().get_base64()} cloud-conversations-system\n"
+        f'  - "ssh-rsa {system_key.current().get_base64()} cloud-conversations-system"\n'
+        f'  - "{BOBS_KEY} #1: laptop"\n'
     )
 
 
