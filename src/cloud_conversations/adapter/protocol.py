@@ -212,10 +212,11 @@ class TestbedAdapter(Protocol):
         reservation_id: str | None = None,
         security_groups: list[str] | None = None,
         expires_at: datetime | None = None,
+        authorized_keys: tuple[str, ...] = (),
         run_id: uuid.UUID,
         idempotency_key: str,
     ) -> Instance:
-        """Boot an instance.
+        """Boot an instance that also trusts each of authorized_keys.
 
         Bare metal needs reservation_id. A VM needs its reserved flavor id as flavor.
         """

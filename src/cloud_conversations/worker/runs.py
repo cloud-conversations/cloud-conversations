@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import cloud_conversations.db.store as store
 from cloud_conversations import audit, releases
-from cloud_conversations.adapter import credentials
+from cloud_conversations.adapter import credentials, run_keys, user_key
 from cloud_conversations.adapter.credentials import user_scope
 from cloud_conversations.agent.recover import recover
 from cloud_conversations.agent.revision import build_replacement, keypair_for
@@ -19,15 +19,10 @@ from cloud_conversations.knowledge.retrieve import usable_knowledge
 from cloud_conversations.llm.client import LLMError, build_client
 from cloud_conversations.runner import sequential
 from cloud_conversations.schema.description import Requirements, reservation_kind_of
-from cloud_conversations.schema.runs import RunState
+from cloud_conversations.schema.runs import UNDERWAY_STATES, RunState
 from cloud_conversations.steps.context import finishing_by
 
 log = logging.getLogger(__name__)
-
-# States of a run that is being built.
-_UNDERWAY = frozenset(
-    {RunState.planning, RunState.provisioning, RunState.configuring, RunState.validating}
-)
 
 LATE = (
     "This build was due at {due:%Y-%m-%d %H:%M} UTC and did not start in time. "
@@ -66,7 +61,7 @@ def build_experiment(job: Job, config: Config) -> None:
         else _late_notice(job, current, desc.requirements, config.service.build_grace_s)
     )
     if notice is not None:
-        if current is not None and current.state in _UNDERWAY:
+        if current is not None and current.state in UNDERWAY_STATES:
             sequential.stop(current.run_id, notice)
         say(job, notice)
         return
@@ -87,7 +82,7 @@ def build_experiment(job: Job, config: Config) -> None:
             sequential.recheck(run_id, version, adapter, settings)
         elif current is not None:
             run_id = current.run_id
-            if current.state in _UNDERWAY:
+            if current.state in UNDERWAY_STATES:
                 if job.attempts > 1:
                     say(job, "The build was interrupted, and is resuming.")
                 sequential.resume(run_id, adapter, settings)
@@ -97,7 +92,7 @@ def build_experiment(job: Job, config: Config) -> None:
                 owner, old, version, str(job.payload["change"]), keypair, adapter, config
             )
         else:
-            run_id = sequential.provision(
+            run_id = sequential.plan_run(
                 owner_id=owner,
                 description_id=description_id,
                 version=version,
@@ -107,6 +102,10 @@ def build_experiment(job: Job, config: Config) -> None:
                 site=site,
                 settings=settings,
             )
+            pasted = _pasted_keys(job)
+            if pasted:
+                run_keys.add(owner, run_id, pasted)
+            sequential.execute(run_id, adapter, settings)
         if store.get_run(owner, run_id).state == RunState.passed:
             return
         if time.monotonic() >= stop_by:
@@ -123,6 +122,16 @@ def build_experiment(job: Job, config: Config) -> None:
         recover(
             client, owner, run_id, adapter, config, settings, usable_knowledge(config.knowledge)
         )
+
+
+def _pasted_keys(job: Job) -> dict[str, str]:
+    """The public keys pasted in the job's chat, by fingerprint."""
+    messages = store.read_messages(job.owner_id, job.thread_id)
+    return {
+        user_key.fingerprint(key): key
+        for m in messages if m.kind == "user"
+        for key in user_key.pasted_keys(m.text)[0]
+    }
 
 
 def _current_run(job: Job, description_id: uuid.UUID) -> Run | None:
@@ -143,7 +152,7 @@ def _late_notice(
     job: Job, current: Run | None, requirements: Requirements, grace_s: float
 ) -> str | None:
     """What to tell the user if the build may not continue."""
-    if current is not None and current.state in _UNDERWAY and _lease_ended(current.run_id):
+    if current is not None and current.state in UNDERWAY_STATES and _lease_ended(current.run_id):
         return LEASE_ENDED
     due = max(job.created_at, requirements.start_at or job.created_at)
     if datetime.now(timezone.utc) - due <= timedelta(seconds=grace_s):

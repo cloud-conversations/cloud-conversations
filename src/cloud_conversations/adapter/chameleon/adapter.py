@@ -121,9 +121,12 @@ def _parse_dt(s: str) -> datetime:
     raise ValueError(f"Cannot parse datetime {s!r}")
 
 
-def _authorized_key_user_data(key: paramiko.PKey) -> str:
-    """Cloud-init user data adding key to the default user's authorized_keys."""
-    return f"#cloud-config\nssh_authorized_keys:\n  - {system_key.authorized_key(key)}\n"
+def _authorized_key_user_data(key: paramiko.PKey, others: tuple[str, ...]) -> str:
+    """Cloud-init user data adding keys to the default user's authorized_keys."""
+    lines = [system_key.authorized_key(key), *others]
+    return "#cloud-config\nssh_authorized_keys:\n" + "".join(
+        f"  - {json.dumps(line)}\n" for line in lines
+    )
 
 
 def _instance_from_nova(server: Any) -> Instance:
@@ -783,6 +786,7 @@ class ChameleonAdapter:
         reservation_id: str | None = None,
         security_groups: list[str] | None = None,
         expires_at: datetime | None = None,
+        authorized_keys: tuple[str, ...] = (),
         run_id: uuid.UUID,
         idempotency_key: str,
     ) -> Instance:
@@ -824,7 +828,7 @@ class ChameleonAdapter:
                     "cc_ikey": idempotency_key,
                     "cc_system_key": key.fingerprint,
                 },
-                "userdata": _authorized_key_user_data(key),
+                "userdata": _authorized_key_user_data(key, authorized_keys),
             }
             if security_groups:
                 kwargs["security_groups"] = security_groups

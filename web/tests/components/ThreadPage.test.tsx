@@ -48,6 +48,7 @@ const RUN: Run = {
   connection: null,
   failure: null,
   live_resources: [{ kind: "lease", provider_id: "lease-1", site: "KVM@TACC" }],
+  ssh_keys: [],
 };
 
 function detail(over: Partial<ThreadDetail> = {}): ThreadDetail {

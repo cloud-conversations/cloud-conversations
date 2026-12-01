@@ -375,6 +375,12 @@ export interface Resource {
   site: string;
 }
 
+export interface RunKey {
+  fingerprint: string;
+  comment: string | null;
+  installed: boolean;
+}
+
 export interface Run {
   description_version: number;
   state: string;
@@ -383,6 +389,7 @@ export interface Run {
   connection: Connection | null;
   failure: Failure | null;
   live_resources: Resource[];
+  ssh_keys: RunKey[];
 }
 
 export interface Event {

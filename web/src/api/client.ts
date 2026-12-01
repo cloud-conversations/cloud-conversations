@@ -15,6 +15,7 @@ import type {
   Rating,
   Resource,
   Run,
+  RunKey,
   SystemKey,
   Thread,
   ThreadDetail,
@@ -274,6 +275,13 @@ export function fetchRunEvents(runId: string): Promise<Event[]> {
 }
 
 /** Release the resources the user confirmed. */
+export function addSshKeys(runId: string, publicKeys: string): Promise<RunKey[]> {
+  return apiFetch<RunKey[]>(`/runs/${encodeURIComponent(runId)}/ssh-keys`, {
+    method: "POST",
+    body: JSON.stringify({ public_keys: publicKeys }),
+  });
+}
+
 export function teardown(runId: string, resources: Resource[]): Promise<Job> {
   return apiFetch<Job>(`/runs/${encodeURIComponent(runId)}/teardown`, {
     method: "POST",

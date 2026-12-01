@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 import cloud_conversations.db.store as store
 from cloud_conversations import audit, releases
-from cloud_conversations.adapter import credentials, system_key, user_key
+from cloud_conversations.adapter import credentials, run_keys, system_key, user_key
 from cloud_conversations.adapter.credentials import UserScope
 from cloud_conversations.adapter.errors import AdapterError
 from cloud_conversations.api import auth
@@ -46,6 +46,8 @@ from cloud_conversations.api.schemas import (
     QuotaOut,
     Release,
     ResourceOut,
+    RunKeyOut,
+    RunKeysIn,
     RunOut,
     RunSummary,
     SiteOutcome,
@@ -63,6 +65,7 @@ from cloud_conversations.api.schemas import (
 )
 from cloud_conversations.db.store import Decision, Description, Message, Run, Thread
 from cloud_conversations.schema.description import KeypairChoice, ReservationKind
+from cloud_conversations.schema.runs import SETTLED_STATES, UNDERWAY_STATES, Connection
 from cloud_conversations.schema.service import NEW_THREAD_TITLE, QUOTAS
 
 PAUSED = (
@@ -561,6 +564,9 @@ def post_message(
                 title=text[: config().service.thread_title_chars],
                 conn=conn,
             )
+    notice = _pasted_keys_notice(who, thread, text)
+    if notice is not None:
+        store.append_message(thread_id, "assistant", "notice", notice, owner_id=who)
     return Posted(
         message=MessageOut.model_validate(message), job=JobOut.model_validate(job)
     )
@@ -755,12 +761,95 @@ def get_run(run_id: uuid.UUID, who: str = Depends(owner)) -> RunOut:
         live_resources=[
             ResourceOut.model_validate(r) for r in store.live_resources(run_id)
         ],
+        ssh_keys=_run_keys_out(run_id),
     )
 
 
 @app.get("/runs/{run_id}/events", response_model=list[EventOut])
 def get_run_events(run_id: uuid.UUID, who: str = Depends(owner)) -> list[EventOut]:
     return [EventOut.model_validate(e) for e in store.read_events(who, run_id)]
+
+
+@app.post("/runs/{run_id}/ssh-keys", response_model=list[RunKeyOut], status_code=201)
+def add_ssh_keys(run_id: uuid.UUID, added: RunKeysIn, who: str = Depends(owner)) -> list[RunKeyOut]:
+    """Let other people log in to the run's host with their public keys."""
+    run = store.get_run(who, run_id)
+    try:
+        keys = {user_key.fingerprint(k): k for k in user_key.authorized_keys(added.public_keys)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if run.state not in UNDERWAY_STATES and _host(run) is None:
+        raise HTTPException(status_code=409, detail=f"run {run_id} has no host to log in to")
+    _add_keys(who, run_id, keys)
+    return _run_keys_out(run_id)
+
+
+def _add_keys(who: str, run_id: uuid.UUID, keys: dict[str, str]) -> None:
+    """Add keys to the run, and put them on its host if it has one.
+
+    Raises HTTPException if the host cannot take them.
+    """
+    request_id = run_keys.add(who, run_id, keys)
+    run = store.get_run(who, run_id)
+    connection = _host(run)
+    if connection is None or run.site is None:
+        return
+    try:
+        adapter = credentials.build_adapter(
+            run.site, config(), credentials.user_scope(who, run.project_id)
+        )
+        with audit.acting(who, request_id), audit.on_run(run_id):
+            run_keys.install(
+                adapter, run.site, run_id, connection, adapter.settings(run.site).install_call_s
+            )
+    except (credentials.CredentialsError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AdapterError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _pasted_keys_notice(who: str, thread: Thread, text: str) -> str | None:
+    """Add the keys pasted in a message to the chat's builds, and say so."""
+    keys, broken = user_key.pasted_keys(text)
+    said = [f"{line}. Paste the whole public key on one line." for line in broken]
+    if not keys:
+        return " ".join(said) or None
+    by_fingerprint = {user_key.fingerprint(k): k for k in keys}
+    runs = (
+        store.runs_for_description(who, thread.description_id)
+        if thread.description_id is not None else []
+    )
+    for run in runs:
+        if run.state in SETTLED_STATES and _host(run) is None:
+            continue
+        try:
+            _add_keys(who, run.run_id, by_fingerprint)
+        except HTTPException as exc:
+            said.append(
+                f"The running host does not have them yet: {exc.detail}. "
+                "Add them again on the run card."
+            )
+    added = []
+    for fingerprint, line in by_fingerprint.items():
+        comment = line.split(maxsplit=2)[2:]
+        named = f"{fingerprint} ({comment[0]})" if comment else fingerprint
+        added.append(f"Added SSH key {named} to this chat's builds.")
+    return " ".join(added + said)
+
+
+def _host(run: Run) -> Connection | None:
+    """The run's login, if the run still holds its instance."""
+    held = any(r.kind == "instance" for r in store.live_resources(run.run_id))
+    return run.connection if held else None
+
+
+def _run_keys_out(run_id: uuid.UUID) -> list[RunKeyOut]:
+    return [
+        RunKeyOut(
+            fingerprint=k.fingerprint, comment=k.comment, installed=k.installed_at is not None
+        )
+        for k in store.run_keys(run_id)
+    ]
 
 
 @app.post("/runs/{run_id}/teardown", response_model=JobOut, status_code=202)

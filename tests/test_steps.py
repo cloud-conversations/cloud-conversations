@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import cloud_conversations.db.store as store
+from cloud_conversations.adapter import user_key
 from cloud_conversations.adapter.fake import FakeAdapter, FakeInstance, default_fake_sites
 from cloud_conversations.adapter.protocol import Image
 from cloud_conversations.config import Settings
@@ -28,7 +29,7 @@ from cloud_conversations.steps.provision import (
 from cloud_conversations.validator.evaluate import ComparisonError, compare, evaluate_rubric
 from cloud_conversations.validator.probe import parse_probe_output
 from cloud_conversations.validator.rubric import Check
-from tests.conftest import BM_SITE, FAST, KVM_SITE
+from tests.conftest import BM_SITE, BOBS_KEY, FAST, KVM_SITE
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
 
@@ -227,6 +228,15 @@ def test_boot_is_idempotent(owner_a, bm_requirements, bm_rubric, fake_adapter):
     second = boot(ctx, args)
     assert first["instance_id"] == second["instance_id"]
     assert len([r for r in store.live_resources(run_id) if r.kind == "instance"]) == 1
+
+
+def test_boot_trusts_the_keys_added_to_the_run(owner_a, bm_requirements, bm_rubric, fake_adapter):
+    run_id, ctx = _reserved(owner_a, bm_requirements, bm_rubric, fake_adapter)
+    store.add_run_keys(run_id, {user_key.fingerprint(BOBS_KEY): BOBS_KEY})
+
+    out = boot(ctx, {"step_id": "s4", "name": f"cc-{run_id}"})
+
+    assert fake_adapter.instances[out["instance_id"]].authorized_keys == [BOBS_KEY]
 
 
 def test_assign_ip_attaches_the_reserved_address(owner_a, bm_requirements, bm_rubric, fake_adapter):

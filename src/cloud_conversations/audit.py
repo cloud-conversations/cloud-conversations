@@ -59,6 +59,18 @@ def resumed(owner_id: str, run_id: uuid.UUID) -> uuid.UUID:
     return request_id
 
 
+def added_keys(
+    owner_id: str, run_id: uuid.UUID, fingerprints: list[str], conn: psycopg.Connection
+) -> uuid.UUID:
+    """Record SSH keys the user added to a run from the page."""
+    request_id = uuid.uuid4()
+    store.record_decision(
+        request_id, owner_id, "confirmed", "user", "add_ssh_keys", via="web", run_id=run_id,
+        detail={"fingerprints": fingerprints}, conn=conn,
+    )
+    return request_id
+
+
 @contextmanager
 def acting(owner_id: str, request_id: uuid.UUID) -> Iterator[None]:
     """Attribute the testbed calls inside to owner_id and request_id."""

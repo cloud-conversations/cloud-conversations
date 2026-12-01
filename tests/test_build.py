@@ -12,6 +12,7 @@ import pytest
 
 import cloud_conversations.db.store as store
 from cloud_conversations import releases
+from cloud_conversations.adapter import user_key
 from cloud_conversations.adapter.errors import TransientError
 from cloud_conversations.adapter.fake import FakeAdapter, FakeSite, HostFacts
 from cloud_conversations.adapter.protocol import Capabilities, Image, NodeType, SiteDescriptor
@@ -27,7 +28,7 @@ from cloud_conversations.schema.description import ImageChoice, Requirement, Req
 from cloud_conversations.schema.runs import RunState
 from cloud_conversations.validator.rubric import Check
 from cloud_conversations.worker import runs
-from tests.conftest import BARE_METAL, FAKE_SETTINGS, KINDS, TEST_DB_URL
+from tests.conftest import BARE_METAL, BOBS_KEY, FAKE_SETTINGS, KINDS, TEST_DB_URL
 from tests.fakes import FailureConfig, FakeModel, FaultyAdapter, Shelf, knowledge_search
 from tests.loopback import page, serving
 
@@ -512,6 +513,16 @@ def test_a_confirmed_revision_boots_with_the_failed_runs_keypair(owner_a, monkey
 
     plan = _replacement(owner_a, run_id).plan
     assert plan is not None and plan.keypair() == KEYPAIR
+
+
+def test_a_confirmed_revision_installs_the_failed_runs_ssh_keys(owner_a, monkeypatch):
+    run_id, adapter, config = _revision_awaiting(owner_a)
+    store.add_run_keys(run_id, {user_key.fingerprint(BOBS_KEY): BOBS_KEY})
+
+    _confirm(owner_a, run_id, adapter, config, monkeypatch)
+
+    keys = store.run_keys(_replacement(owner_a, run_id).run_id)
+    assert [(k.public_key, k.installed_at is not None) for k in keys] == [(BOBS_KEY, True)]
 
 
 def test_a_confirmed_revision_builds_in_the_failed_runs_project(owner_a, monkeypatch):

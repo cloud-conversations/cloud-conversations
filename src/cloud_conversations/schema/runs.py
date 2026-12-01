@@ -21,6 +21,11 @@ class RunState(str, enum.Enum):
 # States from which no further work may be started.
 SETTLED_STATES: frozenset[RunState] = frozenset({RunState.passed, RunState.abandoned})
 
+# States of a run that is being built.
+UNDERWAY_STATES: frozenset[RunState] = frozenset(
+    {RunState.planning, RunState.provisioning, RunState.configuring, RunState.validating}
+)
+
 _TRANSITIONS: dict[RunState, frozenset[RunState]] = {
     RunState.planning: frozenset({
         RunState.provisioning,

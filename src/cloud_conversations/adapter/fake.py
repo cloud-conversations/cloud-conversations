@@ -85,6 +85,8 @@ class FakeInstance:
     run_id: uuid.UUID | None
     security_groups: list[str] = field(default_factory=list)
     idempotency_key: str | None = None
+    # Keys the default user trusts, besides the keypair's.
+    authorized_keys: list[str] = field(default_factory=list)
     # Installed items, each an installer line split on spaces.
     software: list[list[str]] = field(default_factory=list)
     # Each install's status, by its unit.
@@ -501,6 +503,7 @@ class FakeAdapter:
         reservation_id: str | None = None,
         security_groups: list[str] | None = None,
         expires_at: datetime | None = None,
+        authorized_keys: tuple[str, ...] = (),
         run_id: uuid.UUID,
         idempotency_key: str,
     ) -> Instance:
@@ -566,6 +569,7 @@ class FakeAdapter:
             run_id=run_id,
             security_groups=list(security_groups or []),
             idempotency_key=idempotency_key,
+            authorized_keys=list(authorized_keys),
         )
         self.instances[instance_id] = inst
 
@@ -716,6 +720,10 @@ class FakeAdapter:
             facts = [self._facts_for(inst).to_probe_stdout()]
             facts += [_software_fact(inst, *line.split()) for line in _heredoc(cmd, "END_CHECKS")]
             return ExecResult(stdout="\n".join(facts), stderr="", exit_code=0)
+        if "<<'END_KEYS'" in cmd:
+            added = _heredoc(cmd, "END_KEYS")
+            inst.authorized_keys += [k for k in added if k not in inst.authorized_keys]
+            return ExecResult(stdout="", stderr="", exit_code=0)
         unit = next((line[5:] for line in cmd.splitlines() if line.startswith("unit=")), "")
         if "<<'END_ITEMS'" in cmd:
             inst.software = [line.split() for line in _heredoc(cmd, "END_ITEMS")]

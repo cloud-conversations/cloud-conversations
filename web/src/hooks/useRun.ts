@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchRun, fetchRunEvents, teardown } from "../api/client";
+import { addSshKeys, fetchRun, fetchRunEvents, teardown } from "../api/client";
 import type { Resource, Run } from "../api/types";
 import { isTerminal } from "../api/types";
 
@@ -51,6 +51,17 @@ export function useTeardown(runId: string, threadId: string) {
       queries.invalidateQueries({ queryKey: ["run", runId] });
       queries.invalidateQueries({ queryKey: ["thread", threadId] });
       queries.invalidateQueries({ queryKey: ["threads"] });
+    },
+  });
+}
+
+export function useAddSshKeys(runId: string) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (publicKeys: string) => addSshKeys(runId, publicKeys),
+    onSuccess: () => {
+      queries.invalidateQueries({ queryKey: ["run", runId] });
+      queries.invalidateQueries({ queryKey: ["run-events", runId] });
     },
   });
 }

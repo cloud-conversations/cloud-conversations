@@ -232,6 +232,8 @@ Scope:
   whatever else it asks for.
 - This service boots one instance with one public address, and opens SSH to it. It
   does not create networks, routers or security group rules.
+- To let other people log in, the user pastes their SSH public keys in a message. The
+  page adds them to the build and says so. Never put a pasted key in unsupported.
 - On a VM, SSH is the only port that accepts connections from outside it. The VM can
   still reach the internet. A request to keep a service off the internet is met on a
   VM. Say in plan that the user reaches the service over an SSH tunnel.

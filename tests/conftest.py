@@ -98,6 +98,7 @@ def truncate_tables(apply_migrations: None) -> Generator[None, None, None]:
                 knowledge.builds,
                 chat.conversations,
                 experiments.planned_resources,
+                experiments.run_keys,
                 experiments.run_resources,
                 experiments.run_events,
                 experiments.runs,
@@ -142,6 +143,17 @@ LOGIN = {
 # Headers the page sends as Alice or Bob after logging in.
 ALICE = {"Cookie": "cc_session=alice-session", "Origin": LOGIN["CC_PUBLIC_URL"]}
 BOB = {"Cookie": "cc_session=bob-session", "Origin": LOGIN["CC_PUBLIC_URL"]}
+
+
+# Public keys Bob would give Alice to log in to her host.
+BOBS_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c "
+    "bob@example.org"
+)
+BOBS_OTHER_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU "
+    "bob@laptop.example.org"
+)
 
 
 # The image and login user at the fake sites.

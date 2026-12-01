@@ -379,6 +379,20 @@ class UserKey:
 
 
 @dataclass
+class RunKey:
+    """Someone else's public key, for the run's host."""
+
+    fingerprint: str
+    public_key: str
+    added_at: datetime
+    installed_at: datetime | None
+
+    @property
+    def comment(self) -> str | None:
+        return next(iter(self.public_key.split(maxsplit=2)[2:]), None)
+
+
+@dataclass
 class Trashed:
     thread_id: uuid.UUID
     title: str
@@ -1122,6 +1136,67 @@ def release_resource_with_event(
                      {"kind": kind, "provider_id": provider_id, "site": site}, conn=c)
 
 
+def add_run_keys(
+    run_id: uuid.UUID, keys: dict[str, str], conn: psycopg.Connection | None = None
+) -> None:
+    """Add public keys by fingerprint, skipping any the run has."""
+    with _translate(), _use_conn(conn) as c:
+        _lock_run(c, run_id)
+        for fingerprint, public_key in keys.items():
+            c.execute(
+                """
+                INSERT INTO experiments.run_keys (run_id, fingerprint, public_key)
+                VALUES (%s, %s, %s)
+                ON CONFLICT DO NOTHING
+                """,
+                [run_id, fingerprint, public_key],
+            )
+
+
+def run_keys(run_id: uuid.UUID) -> list[RunKey]:
+    """A caller serving a user must authorise the run first."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT fingerprint, public_key, added_at, installed_at FROM experiments.run_keys "
+            "WHERE run_id = %s ORDER BY added_at, fingerprint",
+            [run_id],
+        ).fetchall()
+    return [RunKey(**r) for r in rows]  # type: ignore[arg-type]
+
+
+def copy_run_keys(from_run_id: uuid.UUID, to_run_id: uuid.UUID) -> None:
+    """Give a run another run's keys, none of them installed."""
+    with _translate(), transaction() as c:
+        _lock_run(c, to_run_id)
+        c.execute(
+            """
+            INSERT INTO experiments.run_keys (run_id, fingerprint, public_key)
+            SELECT %s, fingerprint, public_key FROM experiments.run_keys WHERE run_id = %s
+            ON CONFLICT DO NOTHING
+            """,
+            [to_run_id, from_run_id],
+        )
+
+
+def record_keys_installed(run_id: uuid.UUID, fingerprints: list[str]) -> None:
+    """Mark keys installed on the run's host, with an ssh_key_added event for each."""
+    with _translate(), transaction() as c:
+        _lock_run(c, run_id)
+        rows = c.execute(
+            """
+            UPDATE experiments.run_keys SET installed_at = now()
+             WHERE run_id = %s AND fingerprint = ANY(%s) AND installed_at IS NULL
+            RETURNING fingerprint, public_key, added_at, installed_at
+            """,
+            [run_id, fingerprints],
+        ).fetchall()
+        for key in (RunKey(**r) for r in rows):  # type: ignore[arg-type]
+            append_event(
+                run_id, "runner", "ssh_key_added",
+                {"fingerprint": key.fingerprint, "comment": key.comment}, conn=c,
+            )
+
+
 def replace_knowledge(documents: list[Document], embedding_model: str) -> Index:
     """Replace the whole knowledge index in one transaction, and record the build.
 
@@ -1314,7 +1389,9 @@ def live_resources(run_id: uuid.UUID) -> list[Resource]:
 
 DecisionStep = Literal["proposed", "confirmed", "declined"]
 DecisionActor = Literal["user", "agent"]
-DecisionAction = Literal["build", "resume", "release", "release_and_build", "delete_keypair"]
+DecisionAction = Literal[
+    "build", "resume", "release", "release_and_build", "delete_keypair", "add_ssh_keys"
+]
 Via = Literal["web", "cli"]
 CallOutcome = Literal["started", "ok", "failed"]
 

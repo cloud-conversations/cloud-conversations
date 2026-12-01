@@ -26,6 +26,7 @@ EventKind = Literal[
     "check_observed",
     "validation_completed",
     "connection_ready",
+    "ssh_key_added",
     "run_terminal",
     "description_revision_requested",
 ]

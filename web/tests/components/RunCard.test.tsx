@@ -19,7 +19,20 @@ const PASSED: Run = {
   live_resources: [
     { kind: "lease", provider_id: "lease-1", site: "CHI@UC" },
   ],
+  ssh_keys: [],
 };
+
+// A settled run that still holds its host.
+const HOSTING: Run = {
+  ...PASSED,
+  live_resources: [
+    { kind: "instance", provider_id: "instance-1", site: "CHI@UC" },
+    ...PASSED.live_resources,
+  ],
+};
+
+const BOBS_KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c bob@example.org";
 
 const EVENTS: Event[] = [
   { seq: 1, at: "2026-09-15T10:00:01Z", kind: "run_started", payload: {} },
@@ -127,6 +140,17 @@ describe("a run card", () => {
 
     expect(await screen.findByText("reserved lease lease-1")).toBeInTheDocument();
     expect(screen.getByText("released floating IP 129.0.0.9")).toBeInTheDocument();
+  });
+
+  it("names each SSH key added to the host", async () => {
+    serve(PASSED, [
+      { seq: 1, at: "2026-09-15T10:00:01Z", kind: "ssh_key_added",
+        payload: { fingerprint: "SHA256:bob", comment: "bob@example.org" } },
+    ]);
+
+    expect(
+      await screen.findByText("added SSH key SHA256:bob (bob@example.org)"),
+    ).toBeInTheDocument();
   });
 
   it("stamps each event with the reader's own clock", async () => {
@@ -280,5 +304,117 @@ describe("a run card", () => {
     serve({ ...PASSED, state: "provisioning" });
 
     expect(await screen.findByText("working…")).toBeInTheDocument();
+  });
+});
+
+const OTHER_KEYS = "Add other users' SSH keys so they can log in";
+
+/** Open the SSH keys section, once the card has loaded. */
+async function openKeys() {
+  await userEvent.click(await screen.findByRole("button", { name: OTHER_KEYS }));
+}
+
+describe("a run card's SSH keys for others", () => {
+  it("starts closed, and opens to ask for public keys", async () => {
+    serve(HOSTING);
+
+    expect(await screen.findByRole("button", { name: OTHER_KEYS }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Public keys, one per line")).toBeNull();
+    await openKeys();
+
+    expect(
+      screen.getByText("Paste each person's public key, from their .pub file, one per line."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Public keys, one per line")).toBeInTheDocument();
+  });
+
+  it("tells how to revoke someone's access", async () => {
+    serve(HOSTING);
+    await openKeys();
+
+    expect(screen.getByText(/^Tip: to revoke someone's access/)).toHaveTextContent(
+      /^Tip: to revoke someone's access, delete their key's line from ~\/\.ssh\/authorized_keys on the instance\.$/,
+    );
+  });
+
+  it("adds the keys pasted in", async () => {
+    const posted = serve(HOSTING);
+    await openKeys();
+
+    await userEvent.type(screen.getByLabelText("Public keys, one per line"), BOBS_KEY);
+    await userEvent.click(screen.getByRole("button", { name: "Add keys" }));
+
+    expect(posted).toEqual([
+      ["/api/runs/r1/ssh-keys", JSON.stringify({ public_keys: BOBS_KEY })],
+    ]);
+  });
+
+  it("lists each key and whether it is on the host yet", async () => {
+    serve({
+      ...HOSTING,
+      ssh_keys: [
+        { fingerprint: "SHA256:bob", comment: "bob@example.org", installed: true },
+        { fingerprint: "SHA256:bob-laptop", comment: null, installed: false },
+      ],
+    });
+    await openKeys();
+
+    expect(screen.getByText("SHA256:bob").closest("li")).toHaveTextContent(
+      /^bob@example\.orgSHA256:bobon the host$/,
+    );
+    expect(screen.getByText("SHA256:bob-laptop").closest("li")).toHaveTextContent(
+      /^SHA256:bob-laptopnot on the host yet$/,
+    );
+  });
+
+  it("says why the keys were refused", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return {
+            ok: false,
+            status: 422,
+            json: async () => ({
+              detail: "line 1 is not an SSH public key: 'ssh-foo' is not a key type",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => (path.endsWith("/events") ? EVENTS : HOSTING),
+        };
+      }),
+    );
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RunCard runId="r1" threadId="t1" releasing={false} waiting={false} building={false} />
+      </QueryClientProvider>,
+    );
+    await openKeys();
+
+    await userEvent.type(screen.getByLabelText("Public keys, one per line"), "ssh-foo AAAA");
+    await userEvent.click(screen.getByRole("button", { name: "Add keys" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That did not work: line 1 is not an SSH public key: 'ssh-foo' is not a key type",
+    );
+  });
+
+  it("offers no keys once the run no longer holds its host", async () => {
+    serve(PASSED);
+
+    await screen.findByText("ssh cc@129.0.0.9");
+    expect(screen.queryByRole("button", { name: OTHER_KEYS })).toBeNull();
+  });
+
+  it("takes keys while the run is still being built", async () => {
+    serve({ ...PASSED, state: "provisioning", connection: null, live_resources: [] });
+
+    expect(await screen.findByRole("button", { name: OTHER_KEYS })).toBeInTheDocument();
   });
 });

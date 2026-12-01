@@ -1,6 +1,7 @@
+import { useState } from "react";
 import type { Event, Run } from "../api/types";
 import { isTerminal } from "../api/types";
-import { useRun, useRunEvents, useTeardown } from "../hooks/useRun";
+import { useAddSshKeys, useRun, useRunEvents, useTeardown } from "../hooks/useRun";
 import { askToRelease, named, noun, verb } from "../resources";
 import { isSoftwareCheck } from "../software";
 import { Failed } from "./Failed";
@@ -32,6 +33,8 @@ function line(event: Event): string | null {
       return `released ${noun(payload.kind)} ${payload.provider_id}`;
     case "connection_ready":
       return "the host answered SSH";
+    case "ssh_key_added":
+      return `added SSH key ${payload.fingerprint}${payload.comment ? ` (${payload.comment})` : ""}`;
     case "validation_completed":
       return "measured against the rubric";
     case "model_turn":
@@ -72,6 +75,9 @@ export function RunCard({ runId, threadId, releasing, waiting, building }: Props
   }
 
   const holding = run.live_resources.length > 0;
+  const hosting =
+    !isTerminal(run.state) ||
+    (run.connection !== null && run.live_resources.some((r) => r.kind === "instance"));
   return (
     <div id={`run-${runId}`} className="bg-white border border-grey-light rounded-lg overflow-hidden">
       <div className="px-4 py-2 bg-grey-lighter border-b border-grey-light flex items-center gap-2">
@@ -93,6 +99,7 @@ export function RunCard({ runId, threadId, releasing, waiting, building }: Props
       </div>
 
       {run.connection && <Endpoint run={run} />}
+      {hosting && <OtherKeys runId={runId} run={run} />}
 
       {run.failure && (
         <p className="px-4 py-3 border-b border-grey-light text-sm text-brand-danger">
@@ -198,6 +205,75 @@ function Endpoint({ run }: { run: Run }) {
         <p className="text-xs text-grey mt-1">
           the lease ends {stamp(connection.expires_at)}
         </p>
+      )}
+    </div>
+  );
+}
+
+function OtherKeys({ runId, run }: { runId: string; run: Run }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const added = useAddSshKeys(runId);
+  return (
+    <div className="border-b border-grey-light">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-baseline gap-2 px-4 py-2 text-left text-sm"
+      >
+        <span aria-hidden="true" className="w-3 text-grey">
+          {open ? "▾" : "▸"}
+        </span>
+        Add other users' SSH keys so they can log in
+      </button>
+      {open && (
+        <div className="pl-9 pr-4 pb-3">
+          <p className="text-xs text-grey mb-2">
+            Paste each person's public key, from their .pub file, one per line.
+          </p>
+          {run.ssh_keys.length > 0 && (
+            <ul className="text-sm mb-2 space-y-0.5">
+              {run.ssh_keys.map((key) => (
+                <li key={key.fingerprint}>
+                  {key.comment && <span className="mr-2">{key.comment}</span>}
+                  <code className="font-mono text-xs">{key.fingerprint}</code>
+                  <span className="text-xs text-grey ml-2">
+                    {key.installed ? "on the host" : "not on the host yet"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              added.mutate(text, { onSuccess: () => setText("") });
+            }}
+            className="flex flex-col gap-2"
+          >
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="ssh-ed25519 AAAA… reviewer@example.org"
+              aria-label="Public keys, one per line"
+              rows={2}
+              className="text-sm font-mono border border-grey-light rounded-md px-2 py-1 bg-white"
+            />
+            <button
+              type="submit"
+              disabled={!text.trim() || added.isPending}
+              className="self-end text-sm px-3 py-1 rounded-md bg-brand-info text-white disabled:opacity-40"
+            >
+              {added.isPending ? "Adding…" : "Add keys"}
+            </button>
+          </form>
+          <p className="text-xs text-grey mt-2">
+            Tip: to revoke someone's access, delete their key's line from{" "}
+            <code className="font-mono">~/.ssh/authorized_keys</code> on the instance.
+          </p>
+          <Failed error={added.error} />
+        </div>
       )}
     </div>
   );

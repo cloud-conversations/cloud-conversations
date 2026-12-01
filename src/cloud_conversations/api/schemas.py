@@ -429,6 +429,18 @@ class Release(BaseModel):
     resources: list[ResourceOut]
 
 
+class RunKeysIn(BaseModel):
+    """Public keys, one per line."""
+
+    public_keys: str = Field(min_length=1, max_length=MAX_PUBLIC_KEY_CHARS)
+
+
+class RunKeyOut(BaseModel):
+    fingerprint: str
+    comment: str | None
+    installed: bool
+
+
 class RunOut(BaseModel):
     description_version: int
     state: RunState
@@ -437,6 +449,7 @@ class RunOut(BaseModel):
     connection: Connection | None
     failure: Failure | None
     live_resources: list[ResourceOut]
+    ssh_keys: list[RunKeyOut]
 
 
 class EventOut(BaseModel):

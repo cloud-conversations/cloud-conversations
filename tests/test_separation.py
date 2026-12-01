@@ -15,7 +15,7 @@ import cloud_conversations.db.store as store
 from cloud_conversations import releases
 from cloud_conversations.api.app import app
 from cloud_conversations.api.deps import session_hash
-from tests.conftest import ALICE, BOB, LOGIN, TEST_DB_URL, queued_jobs
+from tests.conftest import ALICE, BOB, BOBS_KEY, LOGIN, TEST_DB_URL, queued_jobs
 
 pytestmark = pytest.mark.usefixtures("logged_in")
 
@@ -103,6 +103,7 @@ _ROUTES = [
     ("POST", "/threads/{thread_id}/feedback", {"run_id": "{run_id}", "rating": "up"}),
     ("GET", "/runs/{run_id}", None),
     ("GET", "/runs/{run_id}/events", None),
+    ("POST", "/runs/{run_id}/ssh-keys", {"public_keys": BOBS_KEY}),
     ("POST", "/runs/{run_id}/teardown",
      {"resources": [{"kind": "lease", "provider_id": _ALICES_LEASE, "site": "FAKE@BM"}]}),
     ("POST", "/releases/{request_id}/confirm", None),
@@ -117,7 +118,8 @@ def _snapshot() -> dict[str, list[str]]:
     tables = [
         "chat.threads", "chat.messages", "chat.jobs", "chat.conversations", "chat.feedback",
         "experiments.experiment_descriptions", "experiments.runs",
-        "experiments.run_resources", "experiments.run_events", "auth.user_keys",
+        "experiments.run_resources", "experiments.run_events", "experiments.run_keys",
+        "auth.user_keys",
         "audit.decisions", "audit.testbed_calls",
     ]
     with psycopg.connect(TEST_DB_URL) as conn:
@@ -187,7 +189,7 @@ def test_every_route_that_takes_an_id_is_in_the_separation_table():
 # Store functions the runner calls with IDs it already owns.
 _RUNNER_ONLY = {
     "get_run_unscoped", "touch_heartbeat", "record_resource", "create_resource_with_event",
-    "resource_by_idempotency_key", "release_resource_with_event",
+    "resource_by_idempotency_key", "release_resource_with_event", "copy_run_keys",
     "claim_job", "renew_claim", "give_up_claim", "route_job", "finish_job",
 }
 _WORKER_MAY = {"claim_job", "renew_claim", "give_up_claim", "route_job", "finish_job"}
