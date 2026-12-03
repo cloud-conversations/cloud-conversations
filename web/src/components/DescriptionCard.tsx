@@ -3,6 +3,7 @@ import type { Source, Version } from "../api/types";
 import { isSoftware, isSoftwareCheck, shown } from "../software";
 import { stamp } from "../time";
 import { SoftwareRequirements } from "./Software";
+import { UserSteps } from "./UserSteps";
 
 interface Props {
   version: Version;
@@ -11,6 +12,8 @@ interface Props {
   buildInFlight: boolean;
   onApprove: (descriptionId: string, version: number) => void;
   onAnswer: (question: string) => void;
+  // Commands the user runs after the build.
+  userSteps: string[];
 }
 
 function Row({
@@ -40,10 +43,16 @@ export function DescriptionCard({
   buildInFlight,
   onApprove,
   onAnswer,
+  userSteps,
 }: Props) {
   const superseded = version.version < latest;
   return (
     <VersionDetails version={version} latest={latest} experiment={experiment} onAnswer={onAnswer}>
+      {userSteps.length > 0 && (
+        <div className="px-4 py-3 border-b border-grey-light">
+          <UserSteps steps={userSteps} />
+        </div>
+      )}
       <div className="px-4 py-3 flex items-center gap-3">
         <button
           onClick={() => onApprove(version.description_id, version.version)}
@@ -71,7 +80,7 @@ export function VersionDetails({
   experiment,
   onAnswer,
   children,
-}: Omit<Props, "buildInFlight" | "onApprove"> & { children?: ReactNode }) {
+}: Omit<Props, "buildInFlight" | "onApprove" | "userSteps"> & { children?: ReactNode }) {
   const { requirements: req } = version;
   const superseded = version.version < latest;
   const image = req.image;
@@ -182,7 +191,7 @@ export function VersionDetails({
       {version.unsupported.length > 0 && (
         <div className="px-4 py-3 border-b border-grey-light">
           <p className="text-xs font-semibold text-grey uppercase tracking-wide mb-1">
-            This testbed cannot
+            Not in this build
           </p>
           <ul className="text-sm space-y-0.5">
             {version.unsupported.map((note) => (

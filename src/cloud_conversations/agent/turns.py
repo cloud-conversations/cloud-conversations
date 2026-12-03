@@ -135,8 +135,10 @@ def converse(
     act: Callable[[S], Turn[T]],
     round_type: type[R],
 ) -> tuple[T | None, list[R]]:
-    """Ask the model until act returns an answer."""
+    """Ask the model until act returns an answer, or repeats a reply it was just refused."""
     rounds: list[R] = []
+    # Each reply refused since the last one act took, and why.
+    refused: dict[str, list[str]] = {}
     replied = 0
     for number in range(1, rounds_allowed + 1):
         sent = messages[replied:]
@@ -147,12 +149,18 @@ def converse(
             return None, rounds
         messages.append({"role": "assistant", "content": reply.text})
         replied = len(messages)
+        said = reply.text.strip()
+        if said in refused:
+            why = ["the reply repeats one already refused", *refused[said]]
+            rounds.append(round_type.of(number, "repeated", reply, why, sent))
+            return None, rounds
 
         try:
             step = steps.validate_python(loads(reply.text))
         except (ValueError, ValidationError) as exc:
             rounds.append(round_type.of(number, "unparsed", reply, faults(exc), sent))
             messages.append({"role": "user", "content": retry(faults(exc))})
+            refused[said] = faults(exc)
             continue
 
         turn = act(step)
@@ -161,6 +169,10 @@ def converse(
         )
         if turn.answer is not None:
             return turn.answer, rounds
+        if turn.reasons:
+            refused[said] = turn.reasons
+        else:
+            refused.clear()
         told = turn.told if turn.told is not None else retry(turn.reasons)
         messages.append({"role": "user", "content": told})
 

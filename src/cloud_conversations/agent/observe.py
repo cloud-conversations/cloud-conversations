@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from cloud_conversations.adapter.errors import AdapterError
 from cloud_conversations.config import Settings
 from cloud_conversations.db.store import Description, Event, Resource, Run
-from cloud_conversations.environment.install import poll_command
+from cloud_conversations.environment.install import poll_command, progress
 from cloud_conversations.runner.validate import probe_host
 from cloud_conversations.steps.provision import install_unit
 from cloud_conversations.validator.evaluate import evaluate_rubric
@@ -203,7 +203,7 @@ def _install_log(adapter: TestbedAdapter, site: str, run: Run, settings: Setting
         site, run.connection.host, run.connection.user,
         poll_command(unit, settings.install_log_lines), timeout_s=settings.install_call_s,
     )
-    return result.stdout.strip() or "the install wrote no log"
+    return progress(result.stdout) if result.stdout.strip() else "the install wrote no log"
 
 
 def _availability(adapter: TestbedAdapter, site: str, desc: Description) -> str:

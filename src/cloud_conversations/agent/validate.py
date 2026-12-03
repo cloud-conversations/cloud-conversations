@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from collections.abc import Collection, Sequence
@@ -22,9 +23,19 @@ from cloud_conversations.agent.contract import (
     RetryStep,
 )
 from cloud_conversations.db.store import Run
-from cloud_conversations.environment.items import GIT_REF, REPOSITORY_URL, git_source, target
+from cloud_conversations.environment.items import (
+    GIT_REF,
+    REPOSITORY_URL,
+    SETUP_KEYS,
+    git_source,
+    target,
+)
 from cloud_conversations.environment.repo import Repository
-from cloud_conversations.environment.rules import repository_problems, setup_problems
+from cloud_conversations.environment.rules import (
+    missing_packages,
+    repository_problems,
+    setup_problems,
+)
 from cloud_conversations.knowledge.retrieve import KnowledgeBase
 from cloud_conversations.runner.sequential import PlanError, build_plan
 from cloud_conversations.schema.description import (
@@ -216,6 +227,15 @@ def validate_against_repositories(
     reasons = repository_problems(
         [(item.key, item.value) for item in proposed.items], read, readable_hosts
     )
+    reasons += missing_packages(
+        [(item.key, item.value) for item in proposed.items], proposed.unsupported, read
+    )
+    scripted = [r for r in read if r.scripts]
+    if scripted and not proposed.user_steps:
+        reasons.append(
+            f"{scripted[0].url} has setup scripts, as {scripted[0].scripts[0]}; list in "
+            "user_steps each command the user runs after the build to finish its setup"
+        )
     gpu = proposed.value_of("gpu_model") or proposed.value_of("gpu_count")
     for repository in read:
         cuda = repository.facts.get("cuda")
@@ -327,6 +347,7 @@ def validate_description(
     reasons += _rubric(proposed)
     reasons += setup_problems([(i.key, i.value) for i in proposed.items], proposed.rubric)
     reasons += _installed_and_unsupported(proposed)
+    reasons += _install_time(proposed, doc)
 
     if not reasons:
         try:
@@ -343,6 +364,18 @@ def validate_description(
             reasons.append(str(exc))
 
     return reasons
+
+
+def _install_time(proposed: ProposedDescription, doc: SiteDoc) -> list[str]:
+    """Check that the lease is long enough to install the software."""
+    hours = doc.install_s.total(i.key for i in proposed.items if i.key in SETUP_KEYS) / 3600
+    if hours <= proposed.duration_hours:
+        return []
+    needed = math.ceil(hours / doc.lease_step_hours) * doc.lease_step_hours
+    return [
+        f"installing the software can take {hours * 60:.0f} minutes, longer than the "
+        f"{proposed.duration_hours}-hour lease; set duration_hours to {needed}"
+    ]
 
 
 def _image(

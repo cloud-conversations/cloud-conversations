@@ -14,6 +14,7 @@ from cloud_conversations.agent.contract import DeclineStep, ProposedDescription,
 from cloud_conversations.agent.describe import Round, propose, store_proposal
 from cloud_conversations.config import Config, ConfigError, Settings, testbed_of
 from cloud_conversations.db.store import Description, Run
+from cloud_conversations.environment.items import SETUP_KEYS
 from cloud_conversations.knowledge.retrieve import KnowledgeBase
 from cloud_conversations.llm.client import Model
 from cloud_conversations.runner import sequential
@@ -68,19 +69,26 @@ def revise(
     stored = store_proposal(owner_id, change, rounds, outcome, catalog, desc)
     version = stored.version
     required = _changes(desc.requirements, stored.requirements)
-    checks = _check_changes(desc.rubric, outcome.rubric)
-    if holding and checks and not required:
+    on_host = ", ".join(
+        part
+        for part in (
+            _software_changes(desc.requirements, stored.requirements),
+            _check_changes(desc.rubric, outcome.rubric),
+        )
+        if part
+    )
+    if holding and on_host and not required:
         releases.offer_recheck(
             owner_id, run, step.reason,
-            {**situation(run, "revise"), "change": change, "checks": checks}, version,
+            {**situation(run, "revise"), "change": change, "checks": on_host}, version,
         )
         record_refusal(
             owner_id, run_id,
-            f"version {version} changes only the checks, so it waits for the user to "
+            f"version {version} changes only {on_host}, so it waits for the user to "
             "approve checking this host again",
         )
         return Revised(run_id, catalog, version)
-    changed = ", ".join(part for part in (required, checks) if part)
+    changed = ", ".join(part for part in (required, on_host) if part)
     if holding:
         releases.offer(
             owner_id, run, step.reason,
@@ -166,6 +174,15 @@ def _changes(approved: Requirements, revised: Requirements) -> str:
     ):
         changed.append("the image")
     return ", ".join(changed)
+
+
+def _software_changes(approved: Requirements, revised: Requirements) -> str:
+    """The software items that changed."""
+    before = [(i.key, i.value) for i in approved.items if i.key in SETUP_KEYS]
+    after = [(i.key, i.value) for i in revised.items if i.key in SETUP_KEYS]
+    changed = [f"adds {key} {value!r}" for key, value in after if (key, value) not in before]
+    changed += [f"drops {key} {value!r}" for key, value in before if (key, value) not in after]
+    return f"the software ({'; '.join(changed)})" if changed else ""
 
 
 def _check_changes(approved: list[Check], revised: list[Check]) -> str:

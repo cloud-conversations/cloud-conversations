@@ -140,14 +140,17 @@ def test_a_request_for_hardware_writes_the_first_version(monkeypatch, owner_a, t
     assert written.requirements.value_of("node_type") == "compute_skylake"
 
 
-def test_the_plan_is_posted_with_the_description(monkeypatch, owner_a, thread):
+def test_the_plan_and_the_user_s_steps_are_posted_with_the_description(
+    monkeypatch, owner_a, thread
+):
     plan = ["Reach the dashboard over an SSH tunnel."]
+    steps = ["cd ~/dashboard && make"]
     message, _ = _exchange(
         monkeypatch, owner_a, thread, "how should I run a dashboard privately?",
-        [_route("describe"), search_reply(), answer_reply(plan=plan)],
+        [_route("describe"), search_reply(), answer_reply(plan=plan, user_steps=steps)],
     )
 
-    assert message.payload["plan"] == plan
+    assert (message.payload["plan"], message.payload["user_steps"]) == (plan, steps)
 
 
 def _describe_prompt(monkeypatch, owner, thread) -> str:
@@ -263,13 +266,12 @@ def test_a_revision_that_changes_nothing_says_so_and_writes_no_version(
     message, _ = _exchange(
         monkeypatch, owner_a, store.get_thread(owner_a, thread.thread_id),
         "can it start in 10 minutes?",
-        [_route("revise"), search_reply(), answer_reply(start_at=_tomorrow(), start_source="asked"),
-         answer_reply()],
+        [_route("revise"), search_reply(), answer_reply(start_at=_tomorrow()), answer_reply()],
     )
 
     assert message.kind == "notice"
     assert message.text.startswith("I could not change anything, so version 1 still")
-    assert "was found free for 2h from as soon as possible" in message.text
+    assert "set start_source to asked" in message.text
     assert "Say it another way" in message.text
     assert len(store.description_versions(owner_a, first.description_id)) == 1
 

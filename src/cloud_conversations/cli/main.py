@@ -431,6 +431,7 @@ def _print_description(
               f"{check.expected!r}{source}")
 
     for label, entries in (("plan", proposal.plan),
+                           ("after the build, run these yourself", proposal.user_steps),
                            ("unsupported", proposal.unsupported),
                            ("open questions", proposal.open_questions)):
         if entries:

@@ -92,6 +92,13 @@ export function ThreadPage() {
   const byVersion = new Map<string, Version>(
     versions.map((v) => [key(v.description_id, v.version), v]),
   );
+  const stepsByVersion = new Map<number, string[]>();
+  for (const m of messages) {
+    const steps = m.payload.user_steps ?? [];
+    if (m.kind === "description" && m.description_version !== null && steps.length > 0) {
+      stepsByVersion.set(m.description_version, steps);
+    }
+  }
   const newest = new Map<string, number>();
   for (const v of versions) {
     newest.set(v.description_id, Math.max(newest.get(v.description_id) ?? 0, v.version));
@@ -157,6 +164,7 @@ export function ThreadPage() {
                     releasing={release !== undefined}
                     waiting={release?.waiting ?? false}
                     building={buildInFlight}
+                    stepsByVersion={stepsByVersion}
                   />
                   <Rate
                     threadId={threadId}
@@ -309,6 +317,7 @@ function Said(props: SaidProps) {
           buildInFlight={props.buildInFlight}
           onApprove={props.onApprove}
           onAnswer={(question) => props.onPrefill(`About "${question}": `)}
+          userSteps={message.payload.user_steps ?? []}
         />
       )}
       <Rate

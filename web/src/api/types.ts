@@ -190,6 +190,8 @@ export interface Message {
     suggestions?: string[];
     /** How a description meets the request. */
     plan?: string[];
+    /** Commands the user runs after the build. */
+    user_steps?: string[];
     needs?: string;
     /** Preformatted tables. */
     tables?: string[];

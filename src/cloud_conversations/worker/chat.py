@@ -210,7 +210,11 @@ def _describe(
     described = store.append_message(
         thread.thread_id, "assistant", "description",
         _summary(stored.requirements),
-        {"routing_conversation_id": str(routing), "plan": list(outcome.plan)},
+        {
+            "routing_conversation_id": str(routing),
+            "plan": list(outcome.plan),
+            "user_steps": list(outcome.user_steps),
+        },
         owner_id=thread.owner_id,
         conversation_id=stored.conversation_id,
         description_id=stored.description_id,

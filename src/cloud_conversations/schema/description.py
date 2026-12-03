@@ -56,6 +56,10 @@ def _printable(text: str) -> str:
 
 Note = Annotated[str, Field(max_length=MAX_NOTE), AfterValidator(_printable)]
 
+# Characters in a revise's change.
+MAX_CHANGE = 4000
+Change = Annotated[str, Field(max_length=MAX_CHANGE), AfterValidator(_printable)]
+
 PLANNER_KEYS: frozenset[str] = frozenset(
     {"node_type", "flavor", "count", "image_name", "os_release", *SETUP_KEYS}
 )

@@ -985,14 +985,14 @@ def test_describe_that_never_answers_still_stores_the_conversation(
         )
     out = capsys.readouterr().out
     assert code == 1
-    assert "No description after 4 rounds" in out
+    assert "No description after 2 rounds" in out
     assert "no search found" in out
 
     conv_id = next(line.split(":", 1)[1].strip().split()[0] for line in out.splitlines()
                    if line.startswith("conversation_id"))
     conversation = store.get_conversation(owner_env, uuid.UUID(conv_id))
     assert conversation.description_id is None
-    assert len(conversation.transcript) == 4
+    assert len(conversation.transcript) == 2
 
 
 def test_verbose_reports_rounds_on_stderr_leaving_stdout_clean(

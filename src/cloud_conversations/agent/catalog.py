@@ -44,6 +44,7 @@ class SiteDoc(BaseModel):
     max_gpu_lease_hours: dict[ComputeKey, int]
     max_lead_days: int
     install_s: InstallSeconds
+    lease_step_hours: int
     retires_on: date | None = None
     # Label of the testbed that marks images as supported.
     testbed_label: str
@@ -155,6 +156,7 @@ def _site_doc(
         max_gpu_lease_hours={key: s.max_gpu_lease_hours for key, s in by_kind.items()},
         max_lead_days=settings.max_lead_days,
         install_s=settings.install_s,
+        lease_step_hours=settings.lease_step_hours,
         retires_on=retirement.retires_on if retirement else None,
         testbed_label=config.label(testbed) if (testbed := config.adapter_for(descriptor.site))
         else "the testbed",

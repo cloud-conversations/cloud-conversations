@@ -55,10 +55,11 @@ pypi_url = "https://pypi.org/pypi"
 npm_registry_url = "https://registry.npmjs.org"
 docker_registry_url = "https://registry-1.docker.io"
 registry_s = 15
-# The largest repository archive the description agent reads, in bytes, and the
-# characters of each setup file it is shown.
+# The largest repository archive the description agent reads, in bytes.
 repository_bytes = 50000000
+# Characters the description agent is shown of each setup file, and of a whole repository.
 repository_file_chars = 6000
+repository_chars = 40000
 
 # Model for every LLM call. Set CC_LLM_BASE_URL and CC_LLM_API_KEY for its endpoint.
 llm_model = "Qwen3-235B-A22B-Instruct-2507"
@@ -69,7 +70,12 @@ llm_max_retries = 2
 
 # Description agent: model calls per description, and hardware and image search results
 # shown to the model.
-max_rounds = 10
+max_rounds = 16
+# Most checks in a description's rubric.
+max_checks = 10
+# Lease length when the request names none, and the step it grows by to fit the install.
+default_lease_hours = 6
+lease_step_hours = 6
 max_candidates_rendered = 40
 max_images_rendered = 10
 
@@ -85,7 +91,7 @@ console_chars = 4000
 # Seconds to allow for installing each kind of software. A description's lease must be at
 # least as long as the total for its software.
 [defaults.install_s]
-system_package = 300
+system_package = 30
 repository = 300
 python_version = 300
 pip_package = 600

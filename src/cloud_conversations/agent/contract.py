@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from cloud_conversations.schema.description import Note, Requirement, Source
+from cloud_conversations.schema.description import Change, Note, Requirement, Source
 from cloud_conversations.schema.reply import Reply
 from cloud_conversations.schema.search import NodeQuery
 from cloud_conversations.validator.rubric import Check
@@ -31,6 +31,8 @@ class ProposedDescription(Reply):
 
     # How the description meets the request, in a few sentences.
     plan: list[Note] = Field(default=[], max_length=MAX_NOTES)
+    # Commands the user runs after the build, in order.
+    user_steps: list[Note] = Field(default=[], max_length=MAX_NOTES)
     site: str
     start_at: datetime | None = None
     start_source: Source = "default"
@@ -143,7 +145,7 @@ class ReviseStep(Reply):
     """A change to the description."""
 
     action: Literal["revise"]
-    change: Note
+    change: Change
     reason: Note
 
 

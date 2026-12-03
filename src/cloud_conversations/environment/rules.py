@@ -14,6 +14,7 @@ from cloud_conversations.environment.items import (
     checks_for,
     git_source,
     installed_by,
+    target,
 )
 from cloud_conversations.environment.repo import Repository
 from cloud_conversations.validator.rubric import Check
@@ -29,7 +30,7 @@ _MANIFESTS = {
 
 
 def setup_problems(items: Sequence[Item], checks: Sequence[Check]) -> list[str]:
-    """A reason for each piece of software missing a check or a prerequisite.
+    """A reason for each piece of software missing a prerequisite or checked wrongly.
 
     Items with keys other than the setup keys are ignored.
     """
@@ -54,13 +55,6 @@ def setup_problems(items: Sequence[Item], checks: Sequence[Check]) -> list[str]:
 
     checked = {(c.kind, c.target): c for c in checks}
     for key, value in software:
-        for kind, target in checks_for(key, value):
-            if (kind, target) not in checked:
-                on = f" with target {target}" if target else ""
-                reasons.append(
-                    f"the rubric does not check the {key} requirement {_shown(value)}; "
-                    f"add a {kind} check{on}"
-                )
         if key == "repository":
             head = checked.get(("git_head", value["path"]))
             if head is not None and head.expected != value["ref"]:
@@ -82,6 +76,57 @@ def setup_problems(items: Sequence[Item], checks: Sequence[Check]) -> list[str]:
     for key in ("python_version", "node_version", "docker"):
         if keys.count(key) > 1:
             reasons.append(f"give one {key} requirement, not {keys.count(key)}")
+    return reasons
+
+
+def unchecked(items: Sequence[Item], checks: Sequence[Check], max_checks: int) -> list[str]:
+    """A reason to check each piece of software, while the rubric has room."""
+    if len(checks) > max_checks:
+        return [
+            f"the rubric has {len(checks)} checks; keep the {max_checks} checks that matter most "
+            "to the request, drop the other checks, and keep every requirement"
+        ]
+    checked = {(c.kind, c.target) for c in checks}
+    missing = [
+        (key, value, kind, target)
+        for key, value in items
+        if key in SETUP_KEYS
+        for kind, target in checks_for(key, value)
+        if (kind, target) not in checked
+    ]
+    room = max_checks - len(checks)
+    if room == 0:
+        return []
+    if len(missing) > room:
+        return [
+            f"the rubric has room for {room} more checks; add them for the software that "
+            "matters most to the request"
+        ]
+    return [
+        f"the rubric does not check the {key} requirement {_shown(value)}; "
+        f"add a {kind} check" + (f" with target {target}" if target else "")
+        for key, value, kind, target in missing
+    ]
+
+
+def missing_packages(
+    items: Sequence[Item], unsupported: Sequence[str], read: Sequence[Repository]
+) -> list[str]:
+    """A reason for each package a README says to install that the software leaves out."""
+    keys = {key for key, _ in items}
+    named = {(key, str(target(key, value)).lower()) for key, value in items}
+    said = " ".join(unsupported).lower()
+    reasons: list[str] = []
+    for repository in read:
+        for package in repository.packages:
+            name = str(target(package.key, package.name)).lower()
+            instead = installed_by(name) if package.key == "system_package" else None
+            if (instead in keys if instead else (package.key, name) in named) or name in said:
+                continue
+            reasons.append(
+                f"{package.path} in {repository.url} says to install {package.name}; add a "
+                f"{instead or package.key} requirement for it, or say in unsupported why not"
+            )
     return reasons
 
 
@@ -110,7 +155,9 @@ def repository_problems(
         installer, manifests = _MANIFESTS[key]
         if origin is None and urlsplit(source[0]).hostname in readable_hosts:
             reasons.append(f"read {source[0]} before installing {value} from it")
-        elif origin is not None and not any(p.lower() in manifests for p in origin.files):
+        elif origin is not None and not any(
+            p.lower() in manifests for p in [*origin.files, *origin.left_out]
+        ):
             reasons.append(
                 f"{origin.url} has no {_either(manifests)}, so {installer} cannot "
                 "install it; clone it with a repository requirement, and say in unsupported "

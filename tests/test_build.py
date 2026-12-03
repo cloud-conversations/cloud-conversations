@@ -15,7 +15,13 @@ from cloud_conversations import releases
 from cloud_conversations.adapter import user_key
 from cloud_conversations.adapter.errors import TransientError
 from cloud_conversations.adapter.fake import FakeAdapter, FakeSite, HostFacts
-from cloud_conversations.adapter.protocol import Capabilities, Image, NodeType, SiteDescriptor
+from cloud_conversations.adapter.protocol import (
+    Capabilities,
+    ExecResult,
+    Image,
+    NodeType,
+    SiteDescriptor,
+)
 from cloud_conversations.agent import observe
 from cloud_conversations.agent.build import build
 from cloud_conversations.agent.contract import KnowledgeStep, RetryStep
@@ -163,7 +169,7 @@ def _search(hours: int = 2) -> str:
     }})
 
 
-def _answer(hours: int = 2) -> str:
+def _answer(hours: int = 2, packages: tuple[str, ...] = ()) -> str:
     return json.dumps({"action": "answer", "description": {
         "site": UC,
         "duration_hours": hours,
@@ -171,13 +177,27 @@ def _answer(hours: int = 2) -> str:
             {"key": "node_type", "value": "compute_skylake", "source": "stated"},
             {"key": "image_name", "value": "CC-Ubuntu24.04", "source": "stated"},
             {"key": "os_release", "value": "Ubuntu 24.04", "source": "stated"},
+            *(r.model_dump() for r in _packages(*packages)),
         ],
         "rubric": [
             {"id": "ssh", "kind": "ssh_reachable", "expected": True, "comparator": "eq"},
             {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
              "comparator": "prefix", "from_requirement": "os_release"},
+            *(c.model_dump() for c in _package_checks(*packages)),
         ],
     }})
+
+
+def _packages(*names: str) -> list[Requirement]:
+    return [Requirement(key="system_package", value=n, source="stated") for n in names]
+
+
+def _package_checks(*names: str) -> list[Check]:
+    return [
+        Check(id=f"pkg{i}", kind="package_installed", target=n, expected=True, comparator="eq",
+              from_requirement="system_package")
+        for i, n in enumerate(names)
+    ]
 
 
 def _decline() -> str:
@@ -482,6 +502,68 @@ def test_a_revision_of_only_the_checks_of_a_run_that_holds_nothing_asks_for_appr
     assert last.text == (
         "Version 2 changes the checks (os_release starts with 'Ubuntu 22.04' becomes "
         "os_release starts with 'Ubuntu 24.04') from version 1. Approve it to build it."
+    )
+
+
+_MISSING = ("libssl1.1", "python-dev")
+_REPLACEMENTS = ("libssl3", "python3-dev")
+
+
+def _packages_revision(owner: str, monkeypatch) -> uuid.UUID:
+    """A run whose install found two packages missing, with the agent's revision proposed."""
+    settings = _settings()
+    with serving(_TWO_FREE) as (root, _):
+        config = _config(settings, root)
+        adapter = _adapter(config)
+        real = adapter.ssh_exec
+        missing = "".join(f"unknown system_package {name}\n" for name in _MISSING)
+
+        def ssh_exec(site, host, user, command, timeout_s):
+            if 'echo "${status:-missing}"' in command:
+                return ExecResult(stdout=f"failed\n{missing}\n", stderr="", exit_code=0)
+            return real(site, host, user, command, timeout_s)
+
+        monkeypatch.setattr(adapter, "ssh_exec", ssh_exec)
+        requirements = _requirements()
+        requirements.items += _packages(*_MISSING)
+        desc_id, version = store.create_description(
+            owner, "test", requirements, [*_RUBRIC, *_package_checks(*_MISSING)]
+        )
+        run_id = sequential.provision(
+            owner_id=owner, description_id=desc_id, version=version, project_id=None,
+            keypair=KEYPAIR, adapter=adapter, site=UC, settings=settings,
+        )
+        change = (
+            "system_package libssl1.1 and system_package python-dev do not exist on Ubuntu "
+            "24.04. Replace libssl1.1 with libssl3 and python-dev with python3-dev, and point "
+            "their package_installed checks at the new names. Keep the site, the node type, "
+            "the image, the lease and every other requirement and check as they are."
+        )
+        model = FakeModel([_revise(change), _search(), _answer(packages=_REPLACEMENTS)])
+        _drive(model, owner, run_id, adapter, config, settings)
+    return run_id
+
+
+def test_one_revision_replaces_every_package_the_install_could_not_find(owner_a, monkeypatch):
+    run_id = _packages_revision(owner_a, monkeypatch)
+
+    latest = store.latest_description(owner_a, store.get_run(owner_a, run_id).description_id)
+    software = [i.value for i in latest.requirements.items if i.key == "system_package"]
+    assert (latest.version, software) == (2, list(_REPLACEMENTS))
+
+
+def test_a_revision_of_the_software_names_each_package_it_changes(owner_a, monkeypatch):
+    run_id = _packages_revision(owner_a, monkeypatch)
+
+    proposal = store.pending_release(owner_a, run_id)
+    assert proposal is not None
+    assert proposal.shown == (
+        "The experiment agent wants to check this run's host again with version 2, which "
+        "changes the software (adds system_package 'libssl3'; adds system_package "
+        "'python3-dev'; drops system_package 'libssl1.1'; drops system_package 'python-dev'), "
+        "the checks (package_installed libssl1.1 is True becomes package_installed libssl3 is "
+        "True; package_installed python-dev is True becomes package_installed python3-dev is "
+        "True). It says: no such image"
     )
 
 
