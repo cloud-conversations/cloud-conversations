@@ -38,6 +38,7 @@ SoftwareKind = Literal[
 CheckKind = Literal[HostKind, SoftwareKind]
 
 SOFTWARE_KINDS: frozenset[str] = frozenset(get_args(SoftwareKind))
+_KINDS: tuple[str, ...] = get_args(CheckKind)
 
 Comparator = Literal["eq", "gte", "prefix", "contains", "version_eq", "version_gte"]
 
@@ -70,6 +71,16 @@ class Check(BaseModel):
     from_requirement: str | None = None
     # What a software check measures, such as a package name.
     target: str | None = None
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _known_kind(cls, value: Any) -> Any:
+        if value not in _KINDS:
+            raise ValueError(
+                f"{value!r} is not a check kind; remove this check, or set its kind to one of "
+                f"{', '.join(_KINDS)}"
+            )
+        return value
 
     @field_validator("target", mode="before")
     @classmethod

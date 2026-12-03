@@ -26,7 +26,9 @@ from cloud_conversations.agent.validate import (
     validate_read_repository,
     validate_revision,
 )
-from cloud_conversations.environment.repo import Fact, Repository
+from cloud_conversations.environment.install import InstallSeconds
+from cloud_conversations.environment.repo import Fact, Package, Repository
+from cloud_conversations.environment.rules import unchecked
 from cloud_conversations.schema.description import Requirement, Requirements
 from cloud_conversations.schema.search import Candidate, Candidates, NodeQuery
 from cloud_conversations.validator.rubric import Check
@@ -752,17 +754,63 @@ def _with_software(items: list[Requirement], checks: list[Check]) -> ProposedDes
     return _answer(items=[*base.items, *items], rubric=[*base.rubric, *checks])
 
 
+def test_a_lease_too_short_for_the_install_names_the_length_with_the_other_reasons(catalog):
+    slow = [s.model_copy(update={"install_s": InstallSeconds(python_version=9000)})
+            for s in catalog.sites]
+    proposed = _with_software([_PYTHON], [_PYTHON_CHECK])
+    proposed.items.append(Requirement(key="count", value=2, source="stated"))
+    reasons = validate_description(
+        proposed, catalog.model_copy(update={"sites": slow}), [_found()]
+    )
+    assert reasons[-2:] == [
+        "count=2 is not supported; a description boots one instance",
+        "installing the software can take 150 minutes, longer than the 2-hour lease; set "
+        "duration_hours to 6",
+    ]
+
+
 def test_software_with_its_checks_and_what_it_needs_is_approved(catalog):
     proposed = _with_software([_PYTHON, _NUMPY], [_PYTHON_CHECK, _NUMPY_CHECK])
     assert validate_description(proposed, catalog, [_found()]) == []
 
 
-def test_software_needs_a_check_that_it_installed(catalog):
+def _unchecked(proposed: ProposedDescription, max_checks: int = 10) -> list[str]:
+    return unchecked([(i.key, i.value) for i in proposed.items], proposed.rubric, max_checks)
+
+
+def test_software_needs_a_check_that_it_installed():
     proposed = _with_software([_PYTHON, _NUMPY], [_PYTHON_CHECK])
-    assert validate_description(proposed, catalog, [_found()]) == [
+    assert _unchecked(proposed) == [
         "the rubric does not check the pip_package requirement numpy>=1.26; "
         "add a pip_package check with target numpy"
     ]
+
+
+def test_a_full_rubric_leaves_the_other_software_unchecked():
+    proposed = _with_software([_PYTHON, _NUMPY], [_PYTHON_CHECK])
+    assert _unchecked(proposed, max_checks=3) == []
+
+
+def test_a_rubric_with_less_room_than_software_asks_for_the_checks_that_matter_most():
+    proposed = _with_software([_PYTHON, _NUMPY], [])
+    assert _unchecked(proposed, max_checks=3) == [
+        "the rubric has room for 1 more checks; add them for the software that matters most "
+        "to the request"
+    ]
+
+
+def test_a_check_of_a_kind_that_does_not_exist_names_the_kind():
+    with pytest.raises(ValidationError) as raised:
+        Check.model_validate(
+            {"id": "image", "kind": "image_name", "expected": "CC-Ubuntu22.04", "comparator": "eq"}
+        )
+    assert raised.value.errors()[0]["msg"] == (
+        "Value error, 'image_name' is not a check kind; remove this check, or set its kind to "
+        "one of cpu_arch, cpu_count, mem_gb, disk_gb, os_release, kernel, dns_resolves, "
+        "ssh_reachable, gpu_model, gpu_count, package_installed, python_version, pip_package, "
+        "node_version, npm_package, docker_running, docker_gpu, container_running, "
+        "port_listening, git_head"
+    )
 
 
 def test_a_pip_package_needs_a_python_version(catalog):
@@ -865,10 +913,54 @@ def test_a_package_from_a_repository_the_user_did_not_give_is_refused():
 # The hosts repositories can be read from.
 _READABLE = ("github.com",)
 
+# What the user runs after the build.
+_PLAN = ["Run make in ~/model after the build."]
+
 _CLONED = Requirement(
     key="repository", source="stated",
     value={"url": REPOSITORY, "ref": "7fd1a60", "path": "model"},
 )
+
+
+def test_a_repository_with_setup_scripts_lists_what_the_user_runs():
+    read = [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60", files={}, facts={},
+                       scripts=("scripts/setup-deps.sh",))]
+    proposed = _answer(items=[*_answer().items, _CLONED])
+    assert validate_against_repositories(proposed, read, _READABLE) == [
+        f"{REPOSITORY} has setup scripts, as scripts/setup-deps.sh; list in user_steps each "
+        "command the user runs after the build to finish its setup"
+    ]
+
+
+def _readme_says(*packages: Package) -> list[Repository]:
+    return [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60", files={}, facts={},
+                       packages=packages)]
+
+
+def test_a_package_a_readme_says_to_install_is_required():
+    read = _readme_says(Package("pip_package", "numpy", "README.md"))
+    proposed = _answer(items=[*_answer().items, _CLONED])
+    assert validate_against_repositories(proposed, read, _READABLE) == [
+        f"README.md in {REPOSITORY} says to install numpy; add a pip_package requirement for "
+        "it, or say in unsupported why not"
+    ]
+
+
+def test_a_readme_s_pip_is_met_by_a_python_version():
+    read = _readme_says(Package("system_package", "python3-pip", "README.md"))
+    proposed = _answer(items=[
+        *_answer().items, _CLONED, Requirement(key="python_version", value="3.12", source="stated"),
+    ])
+    assert validate_against_repositories(proposed, read, _READABLE) == []
+
+
+def test_a_readme_package_the_answer_says_it_cannot_install_is_left_out():
+    read = _readme_says(Package("system_package", "libfoo-dev", "README.md"))
+    proposed = _answer(
+        items=[*_answer().items, _CLONED],
+        unsupported=["libfoo-dev has no package on Ubuntu 24.04"],
+    )
+    assert validate_against_repositories(proposed, read, _READABLE) == []
 
 
 def test_a_description_takes_the_python_version_its_repository_names():
@@ -876,7 +968,7 @@ def test_a_description_takes_the_python_version_its_repository_names():
         "python_version": Fact("3.11", ".python-version"),
     })]
     base = _answer()
-    proposed = _answer(items=[
+    proposed = _answer(plan=_PLAN, items=[
         *base.items, _CLONED, Requirement(key="python_version", value="3.12", source="default"),
     ])
     assert validate_against_repositories(proposed, read, _READABLE) == [
@@ -888,7 +980,7 @@ def test_a_repository_that_uses_cuda_needs_a_gpu():
     read = [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60", files={}, facts={
         "cuda": Fact("12.1", "requirements.txt"),
     })]
-    proposed = _answer(items=[*_answer().items, _CLONED])
+    proposed = _answer(plan=_PLAN, items=[*_answer().items, _CLONED])
     assert validate_against_repositories(proposed, read, _READABLE) == [
         f"requirements.txt in {REPOSITORY} uses CUDA 12.1; ask for a GPU, and an image with CUDA"
     ]
@@ -896,17 +988,25 @@ def test_a_repository_that_uses_cuda_needs_a_gpu():
 
 def test_a_repository_the_request_names_is_cloned_or_installed_from():
     read = [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60", files={}, facts={})]
-    assert validate_against_repositories(_answer(), read, _READABLE) == [
+    assert validate_against_repositories(_answer(plan=_PLAN), read, _READABLE) == [
         f"the request names {REPOSITORY}; clone it with a repository requirement, "
         "or install a package from it"
     ]
+
+
+def test_a_package_manifest_left_out_for_length_still_counts():
+    read = [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60",
+                       files={"README.md": ""}, facts={}, left_out=("pyproject.toml",))]
+    package = Requirement(key="pip_package", value=f"model@git+{REPOSITORY}", source="stated")
+    proposed = _answer(plan=_PLAN, items=[*_answer().items, package])
+    assert validate_against_repositories(proposed, read, _READABLE) == []
 
 
 def test_a_package_from_git_comes_from_a_repository_that_is_a_package():
     read = [Repository(url=REPOSITORY, ref="HEAD", commit="7fd1a60",
                        files={"README.md": "", "Makefile": ""}, facts={})]
     package = Requirement(key="pip_package", value=f"model@git+{REPOSITORY}", source="stated")
-    proposed = _answer(items=[*_answer().items, package])
+    proposed = _answer(plan=_PLAN, items=[*_answer().items, package])
     assert validate_against_repositories(proposed, read, _READABLE) == [
         f"{REPOSITORY} has no pyproject.toml, setup.py or setup.cfg, so pip cannot install it; "
         "clone it with a repository requirement, and say in unsupported that it is cloned but "

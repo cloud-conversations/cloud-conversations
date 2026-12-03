@@ -44,6 +44,7 @@ function show(over: Partial<Parameters<typeof DescriptionCard>[0]> = {}) {
       buildInFlight={false}
       onApprove={onApprove}
       onAnswer={onAnswer}
+      userSteps={[]}
       {...over}
     />,
   );
@@ -88,12 +89,13 @@ describe("a description card", () => {
     warned.mockRestore();
   });
 
-  it("shows each requirement with its source, each check, and what the testbed cannot do", () => {
+  it("shows each requirement with its source, each check, and what the build leaves out", () => {
     show();
 
     expect(screen.getByRole("row", { name: /node_type compute_skylake stated/ }))
       .toBeInTheDocument();
     expect(screen.getByText("ssh_reachable eq true")).toBeInTheDocument();
+    expect(screen.getByText("Not in this build")).toBeInTheDocument();
     expect(screen.getByText("two nodes at once")).toBeInTheDocument();
   });
 

@@ -98,6 +98,25 @@ Decline anything that would run longer than a working day.
 """
 ```
 
+## Descriptions
+
+Set these under `[defaults]`.
+
+| Setting | Default | Sets |
+|---|---|---|
+| `max_checks` | 10 | the most checks a description's rubric may hold |
+| `default_lease_hours` | 6 | the lease length when a request names none |
+| `lease_step_hours` | 6 | hours a lease grows by when its software needs longer to install |
+
+## Repository reads
+
+Set these under `[defaults]`.
+
+| Setting | Default | Sets |
+|---|---|---|
+| `repository_file_chars` | 6000 | characters the description agent sees of each setup file, or of a long README's setup and install sections |
+| `repository_chars` | 40000 | characters it sees of a whole repository |
+
 ## `[service]`
 
 | Setting | Default | Sets |

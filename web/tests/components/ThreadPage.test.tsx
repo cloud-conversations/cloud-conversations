@@ -139,6 +139,46 @@ describe("a chat", () => {
     expect(shown.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("lists the user's own steps in its description's card, above the approve button", async () => {
+    serve(
+      detail({
+        messages: [
+          {
+            ...described("m1", FIRST, "2026-09-20T10:00:00Z"),
+            payload: { user_steps: ["cd ~/model && make"] },
+          },
+        ],
+        versions: [version(FIRST, "m1.large")],
+      }),
+    );
+
+    const step = await screen.findByText("cd ~/model && make");
+    const flavor = screen.getByText("m1.large");
+    const approve = screen.getByRole("button", { name: "Approve and build" });
+    expect(flavor.compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(step.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("lists the user's steps again on a passed run, above its release button", async () => {
+    serve(
+      detail({
+        messages: [
+          {
+            ...described("m1", FIRST, "2026-09-20T10:00:00Z"),
+            payload: { user_steps: ["cd ~/model && make"] },
+          },
+        ],
+        versions: [version(FIRST, "m1.large")],
+        runs: [{ run_id: "r1", created_at: "2026-09-20T11:00:00Z" }],
+      }),
+    );
+
+    const release = await screen.findByRole("button", { name: "Release resources" });
+    const steps = screen.getAllByText("cd ~/model && make");
+    expect(steps).toHaveLength(2);
+    expect(steps[1].compareDocumentPosition(release) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("offers the keypair at the site of the latest description", async () => {
     serve(
       detail({

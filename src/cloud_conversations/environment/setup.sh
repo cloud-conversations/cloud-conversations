@@ -1,7 +1,9 @@
 #!/bin/bash
 # Installs a run's software as root, under systemd. $1 is the run's state folder.
-# Reads "<name> <value>" settings from $1/settings and "<key> <value...>" items from
-# $1/items. Writes running, done, or "failed <unknown|error> <key> <value>" to $1/status.
+# Reads "<name> <value>" settings from $1/settings, "<key> <value...>" items from
+# $1/items, and "<key> <needed key>" pairs from $1/needs. Writes running or done to
+# $1/status, or "failed" and a line for each item that failed or was skipped:
+# "<unknown|error> <key> <value>", or "skipped <key> <value> <needed key>".
 # An item that is already in place is left alone.
 set -u
 dir=$1
@@ -172,7 +174,18 @@ if command -v cloud-init >/dev/null; then
   echo "== waiting for cloud-init"
   cloud-init status --wait >/dev/null
 fi
+needs=
+while read -r key need; do needs="$needs $key:$need"; done <"$dir/needs"
+failed=()
+broken=" "
 while read -r key a b c <&3; do
+  need=
+  for pair in $needs; do [ "${pair%%:*}" = "$key" ] && need=${pair#*:}; done
+  if [ -n "$need" ] && [ "${broken#* $need }" != "$broken" ]; then
+    echo "== skipping $key $a"
+    failed+=("skipped $key $a $need")
+    continue
+  fi
   echo "== $key $a"
   case "$key" in
     system_package) install_system_package "$a" ;;
@@ -186,9 +199,14 @@ while read -r key a b c <&3; do
     *) false ;;
   esac
   case $? in
-    0) ;;
-    1) echo "failed unknown $key $a" >"$dir/status"; exit 1 ;;
-    *) echo "failed error $key $a" >"$dir/status"; exit 1 ;;
+    0) continue ;;
+    1) failed+=("unknown $key $a") ;;
+    *) failed+=("error $key $a") ;;
   esac
+  broken="$broken$key "
 done 3<"$dir/items"
+if [ ${#failed[@]} -gt 0 ]; then
+  printf '%s\n' failed "${failed[@]}" >"$dir/status"
+  exit 1
+fi
 echo done >"$dir/status"

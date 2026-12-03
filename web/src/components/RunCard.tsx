@@ -6,6 +6,7 @@ import { askToRelease, named, noun, verb } from "../resources";
 import { isSoftwareCheck } from "../software";
 import { Failed } from "./Failed";
 import { SoftwareResults } from "./Software";
+import { UserSteps } from "./UserSteps";
 import { WAITING } from "./PendingRow";
 import { clock, stamp } from "../time";
 
@@ -58,9 +59,19 @@ interface Props {
   waiting: boolean;
   // A build job on the chat is still running.
   building: boolean;
+  // The commands the user runs after building each version of the chat's description.
+  stepsByVersion: Map<number, string[]>;
 }
 
-export function RunCard({ runId, threadId, releasing, waiting, building }: Props) {
+/** The steps for a version, or for the newest earlier version that has them. */
+function stepsFor(byVersion: Map<number, string[]>, version: number): string[] {
+  const earlier = [...byVersion.keys()].filter((v) => v <= version);
+  return earlier.length > 0 ? (byVersion.get(Math.max(...earlier)) ?? []) : [];
+}
+
+export function RunCard({
+  runId, threadId, releasing, waiting, building, stepsByVersion,
+}: Props) {
   const released = useTeardown(runId, threadId);
   const inFlight = releasing || released.isPending;
   const { data: run, isPending } = useRun(runId, inFlight, building);
@@ -75,6 +86,7 @@ export function RunCard({ runId, threadId, releasing, waiting, building }: Props
   }
 
   const holding = run.live_resources.length > 0;
+  const steps = stepsFor(stepsByVersion, run.description_version);
   const hosting =
     !isTerminal(run.state) ||
     (run.connection !== null && run.live_resources.some((r) => r.kind === "instance"));
@@ -153,6 +165,11 @@ export function RunCard({ runId, threadId, releasing, waiting, building }: Props
         {!isTerminal(run.state) && <li className="text-brand-info">working…</li>}
       </ol>
 
+      {run.state === "passed" && holding && steps.length > 0 && (
+        <div className="px-4 py-3 border-t border-grey-light">
+          <UserSteps steps={steps} />
+        </div>
+      )}
       {holding && (
         <div
           className={`px-4 py-3 border-t border-grey-light flex items-center gap-3 ${

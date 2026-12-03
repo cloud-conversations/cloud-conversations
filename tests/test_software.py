@@ -20,7 +20,7 @@ from cloud_conversations.agent import observe
 from cloud_conversations.config import Settings
 from cloud_conversations.environment import install as installer
 from cloud_conversations.environment.install import InstallSeconds
-from cloud_conversations.environment.items import SETUP_KEYS, parse, target
+from cloud_conversations.environment.items import NEEDS, SETUP_KEYS, parse, target
 from cloud_conversations.runner import sequential
 from cloud_conversations.schema.description import Requirement
 from cloud_conversations.schema.runs import RunState
@@ -40,6 +40,16 @@ def _stub(directory: Path, name: str, body: str) -> None:
 
 def _path(directory: Path) -> dict[str, str]:
     return {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
+
+
+def _state(tmp_path: Path, settings: str, items: list[str]) -> Path:
+    """The installer's state folder, as start_command writes it."""
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "settings").write_text(settings)
+    (state / "items").write_text("\n".join(items) + "\n")
+    (state / "needs").write_text("".join(f"{k} {v}\n" for k, v in NEEDS.items()))
+    return state
 
 
 def test_a_port_check_takes_its_port_as_a_number():
@@ -91,12 +101,9 @@ def _installer(tmp_path: Path, items: list[str], *, installed: str) -> tuple[str
     _stub(stubs, "getent", f'echo "alice:x:1000:1000::{tmp_path}:/bin/sh"')
     _stub(stubs, "dpkg-query", f'[ "$3" = {installed} ] && printf "install ok installed"')
     _stub(stubs, "apt-cache", '[ "$2" != nosuch ]')
-    _stub(stubs, "apt-get", f'echo "apt-get $@" >>{calls}')
+    _stub(stubs, "apt-get", f'echo "apt-get $@" >>{calls}; [ "$5" != broken ]')
     _stub(stubs, "cloud-init", f'echo "cloud-init $@" >>{calls}')
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "settings").write_text("user alice\nvenv_dir venv\ninstall_lock_s 600\n")
-    (state / "items").write_text("\n".join(items) + "\n")
+    state = _state(tmp_path, "user alice\nvenv_dir venv\ninstall_lock_s 600\n", items)
 
     subprocess.run(["bash", str(_SETUP), str(state)], check=False, env=_path(stubs))
 
@@ -106,7 +113,13 @@ def _installer(tmp_path: Path, items: list[str], *, installed: str) -> tuple[str
 
 def test_the_installer_reports_a_package_that_does_not_exist(tmp_path):
     status, _ = _installer(tmp_path, ["system_package nosuch"], installed="none")
-    assert status == "failed unknown system_package nosuch"
+    assert status == "failed\nunknown system_package nosuch"
+
+
+def test_the_installer_reports_every_item_that_fails(tmp_path):
+    items = ["system_package nosuch", "system_package jq", "system_package broken"]
+    status, _ = _installer(tmp_path, items, installed="none")
+    assert status == "failed\nunknown system_package nosuch\nerror system_package broken"
 
 
 def test_the_installer_leaves_an_installed_package_alone(tmp_path):
@@ -133,16 +146,13 @@ def test_a_yum_package_looked_up_while_the_mirrors_are_down_is_an_error(tmp_path
     _stub(stubs, "getent", f'echo "alice:x:1000:1000::{tmp_path}:/bin/sh"')
     _stub(stubs, "rpm", "exit 1")
     _stub(stubs, "dnf", "exit 1")
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "settings").write_text("user alice\nvenv_dir venv\n")
-    (state / "items").write_text("system_package jq\n")
+    state = _state(tmp_path, "user alice\nvenv_dir venv\n", ["system_package jq"])
 
     subprocess.run(
         ["/bin/bash", str(_SETUP), str(state)], check=False, env={"PATH": str(stubs)}
     )
 
-    assert (state / "status").read_text().strip() == "failed error system_package jq"
+    assert (state / "status").read_text().strip() == "failed\nerror system_package jq"
 
 
 # A tar that unpacks a uv which always fails.
@@ -152,8 +162,8 @@ _FAILING_UV = (
 )
 
 
-def _python_installer(tmp_path: Path) -> tuple[str, str]:
-    """Install Python 3.11 as alice, with downloads stubbed and a uv that fails.
+def _python_installer(tmp_path: Path, items: list[str]) -> tuple[str, str]:
+    """Install as alice, with downloads stubbed and a uv that fails.
 
     Returns the status, and the commands run as alice.
     """
@@ -172,10 +182,7 @@ def _python_installer(tmp_path: Path) -> tuple[str, str]:
         stubs, "runuser",
         f'echo "$@" >>{as_alice}; while [ "$1" != -- ]; do shift; done; shift; "$@"',
     )
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "settings").write_text("user alice\nvenv_dir venv\nuv_url https://example.org/uv\n")
-    (state / "items").write_text("python_version 3.11\n")
+    state = _state(tmp_path, "user alice\nvenv_dir venv\nuv_url https://example.org/uv\n", items)
 
     subprocess.run(["bash", str(_SETUP), str(state)], check=False, env=_path(stubs))
 
@@ -183,13 +190,18 @@ def _python_installer(tmp_path: Path) -> tuple[str, str]:
 
 
 def test_uv_s_folders_are_made_by_the_user_it_runs_as(tmp_path):
-    _, as_alice = _python_installer(tmp_path)
+    _, as_alice = _python_installer(tmp_path, ["python_version 3.11"])
     assert f"mkdir -p {tmp_path}/home/.local/bin" in as_alice
 
 
 def test_a_python_install_that_fails_is_an_error_to_retry(tmp_path):
-    status, _ = _python_installer(tmp_path)
-    assert status == "failed error python_version 3.11"
+    status, _ = _python_installer(tmp_path, ["python_version 3.11"])
+    assert status == "failed\nerror python_version 3.11"
+
+
+def test_a_pip_package_is_skipped_when_its_python_fails(tmp_path):
+    status, _ = _python_installer(tmp_path, ["python_version 3.11", "pip_package torch"])
+    assert status == "failed\nerror python_version 3.11\nskipped pip_package torch python_version"
 
 
 _INSTALL_SETTINGS = installer.InstallSettings(
@@ -237,6 +249,22 @@ def test_an_install_that_stopped_is_an_error_to_retry():
 
     assert (raised.value.kind, str(raised.value)) == (
         "error", "the install ended without finishing: stopped"
+    )
+
+
+def test_a_failure_in_the_one_line_status_format_is_still_read():
+    def run(command: str, timeout_s: float) -> tuple[int, str]:
+        failed = "failed unknown system_package jq\n\n== system_package jq"
+        return (0, "") if "<<'END_ITEMS'" in command else (0, failed)
+
+    with pytest.raises(installer.InstallError) as raised:
+        installer.install(
+            run, "cc-setup-0123456789abcdef", _INSTALL_SETTINGS, [("system_package", "jq")],
+            timeout_s=10, poll_s=0, call_s=1, log_lines=5, on_poll=lambda: None,
+        )
+
+    assert (raised.value.kind, str(raised.value)) == (
+        "unknown", "system_package jq does not exist"
     )
 
 
@@ -293,7 +321,7 @@ def _installs_end(monkeypatch, adapter, status: str) -> None:
 def test_a_package_that_does_not_exist_is_a_description_failure(
     owner_a, bm_requirements, bm_rubric, fake_adapter, monkeypatch
 ):
-    _installs_end(monkeypatch, fake_adapter, "failed unknown system_package jq")
+    _installs_end(monkeypatch, fake_adapter, "failed\nunknown system_package jq")
     requirements = _with(bm_requirements, _JQ)
 
     run_id = _provision(owner_a, requirements, [*bm_rubric, _JQ_CHECK], fake_adapter)
@@ -318,6 +346,48 @@ def test_an_install_cut_off_by_the_job_s_time_limit_can_be_resumed(
     assert run.failure.message == (
         "the build ran out of time with the install still running; resume the run to keep "
         "waiting for it"
+    )
+
+
+# Three packages, two of which failed.
+_TWO_FAILED = (
+    "failed\nunknown system_package nosuch\nerror system_package broken\n\n"
+    "E: Unable to locate package nosuch"
+)
+
+
+def _three_packages(owner, requirements, rubric, adapter):
+    packages = [Requirement(key="system_package", value=v, source="stated")
+                for v in ("nosuch", "jq", "broken")]
+    run_id = _provision(owner, _with(requirements, *packages), rubric, adapter)
+    run = store.get_run(owner, run_id)
+    return run, store.get_description(owner, run.description_id, run.description_version)
+
+
+def test_every_failed_item_reaches_the_build_agent(
+    owner_a, bm_requirements, bm_rubric, fake_adapter, monkeypatch
+):
+    _installs_end(monkeypatch, fake_adapter, _TWO_FAILED)
+    run, desc = _three_packages(owner_a, bm_requirements, bm_rubric, fake_adapter)
+
+    shown = observe.render(desc, run, [], [], 1, 1, 10).splitlines()
+
+    assert (
+        "message: system_package nosuch does not exist; installing system_package broken failed"
+    ) in shown
+
+
+def test_the_install_log_read_lists_every_failed_item(
+    owner_a, bm_requirements, bm_rubric, fake_adapter, monkeypatch
+):
+    _installs_end(monkeypatch, fake_adapter, _TWO_FAILED)
+    run, desc = _three_packages(owner_a, bm_requirements, bm_rubric, fake_adapter)
+
+    read = observe.read("install_log", fake_adapter, run, desc, [], Settings())
+
+    assert read == (
+        "failed\nsystem_package nosuch does not exist\ninstalling system_package broken failed"
+        "\n\nE: Unable to locate package nosuch"
     )
 
 

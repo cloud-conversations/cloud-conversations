@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
-from cloud_conversations.environment.items import SETUP_KEYS, line
+from cloud_conversations.environment.items import NEEDS, SETUP_KEYS, line
 from cloud_conversations.validator.rubric import HOME_PATH
 
 # Runs a command on the host: (command, timeout_s) -> (exit code, stdout).
@@ -54,7 +54,7 @@ class InstallSeconds(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    system_package: float = Field(default=300.0, gt=0)
+    system_package: float = Field(default=30.0, gt=0)
     repository: float = Field(default=300.0, gt=0)
     python_version: float = Field(default=300.0, gt=0)
     pip_package: float = Field(default=600.0, gt=0)
@@ -88,6 +88,7 @@ def start_command(unit: str, settings: InstallSettings, items: Sequence[tuple[st
         *_file("setup.sh", _SETUP.read_text().strip()),
         *_file("settings", "\n".join(f"{k} {v}" for k, v in settings.model_dump().items())),
         *_file("items", "\n".join(line(key, value) for key, value in ordered)),
+        *_file("needs", "\n".join(f"{key} {need}" for key, need in NEEDS.items())),
         'echo running | sudo -n tee "$dir/status" >/dev/null || exit 1',
         'sudo -n systemctl reset-failed "$unit" 2>/dev/null',
         'sudo -n systemd-run --quiet --collect --unit "$unit" /bin/bash "$dir/setup.sh" "$dir"',
@@ -95,12 +96,13 @@ def start_command(unit: str, settings: InstallSettings, items: Sequence[tuple[st
 
 
 def poll_command(unit: str, log_lines: int) -> str:
-    """The command that prints the install's status, then the end of its log."""
+    """The command that prints the install's status, a blank line, then the end of its log."""
     return "\n".join([
         *_state(unit),
         'status=$(sudo -n cat "$dir/status" 2>/dev/null)',
         '[ "$status" = running ] && ! systemctl is-active --quiet "$unit" && status=stopped',
         'echo "${status:-missing}"',
+        "echo",
         f'sudo -n tail -n {log_lines} "$dir/log" 2>/dev/null',
         "exit 0",
     ])
@@ -143,11 +145,11 @@ def install(
         if started:
             code, out = run(poll_command(unit, log_lines), call_s)
             if code == 0:
-                status, _, log = out.partition("\n")
+                status, failed, log = _polled(out)
                 if status == "done":
                     return
                 if status != "running":
-                    raise _failure(status, log)
+                    raise _failure(status, failed, log)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise InstallError("timeout", f"install not finished after {timeout_s:.0f}s", log)
@@ -155,11 +157,35 @@ def install(
         time.sleep(min(poll_s, remaining))
 
 
-def _failure(status: str, log: str) -> InstallError:
-    missing = status.removeprefix("failed unknown ")
-    if missing != status:
-        return InstallError("unknown", f"{missing} does not exist", log)
-    failed = status.removeprefix("failed error ")
-    if failed != status:
-        return InstallError("error", f"installing {failed} failed", log)
-    return InstallError("error", f"the install ended without finishing: {status}", log)
+def progress(out: str) -> str:
+    """The install's status, each item that failed or was skipped, and the end of its log."""
+    status, failed, log = _polled(out)
+    return "\n".join([status, *(_said(item) for item in failed), "", log]).strip()
+
+
+def _polled(out: str) -> tuple[str, list[str], str]:
+    head, _, log = out.partition("\n\n")
+    status, *failed = head.splitlines() or ["missing"]
+    one = status.removeprefix("failed ")
+    if one != status:
+        return "failed", [one], log
+    return status, failed, log
+
+
+def _failure(status: str, failed: list[str], log: str) -> InstallError:
+    if status != "failed" or not failed:
+        return InstallError("error", f"the install ended without finishing: {status}", log)
+    kind: FailureKind = "unknown" if any(f.startswith("unknown ") for f in failed) else "error"
+    return InstallError(kind, "; ".join(_said(item) for item in failed), log)
+
+
+def _said(item: str) -> str:
+    kind, _, rest = item.partition(" ")
+    if kind == "unknown":
+        return f"{rest} does not exist"
+    if kind == "error":
+        return f"installing {rest} failed"
+    if kind == "skipped":
+        skipped, _, need = rest.rpartition(" ")
+        return f"skipped {skipped} because {need} failed"
+    return item

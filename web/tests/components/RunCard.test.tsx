@@ -66,6 +66,7 @@ function serve(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <RunCard
         runId="r1" threadId="t1" releasing={releasing} waiting={waiting} building={building}
+        stepsByVersion={new Map()}
       />
     </QueryClientProvider>,
   );
@@ -208,7 +209,8 @@ describe("a run card", () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <RunCard runId="r1" threadId="t1" releasing={false} waiting={false} building={false} />
+        <RunCard runId="r1" threadId="t1" releasing={false} waiting={false} building={false}
+          stepsByVersion={new Map()} />
       </QueryClientProvider>,
     );
 
@@ -269,7 +271,8 @@ describe("a run card", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const card = (releasing: boolean) => (
       <QueryClientProvider client={client}>
-        <RunCard runId="r1" threadId="t1" releasing={releasing} waiting={false} building={false} />
+        <RunCard runId="r1" threadId="t1" releasing={releasing} waiting={false} building={false}
+          stepsByVersion={new Map()} />
       </QueryClientProvider>
     );
     const { rerender } = render(card(true));
@@ -392,7 +395,8 @@ describe("a run card's SSH keys for others", () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <RunCard runId="r1" threadId="t1" releasing={false} waiting={false} building={false} />
+        <RunCard runId="r1" threadId="t1" releasing={false} waiting={false} building={false}
+          stepsByVersion={new Map()} />
       </QueryClientProvider>,
     );
     await openKeys();

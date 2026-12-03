@@ -13,6 +13,9 @@ from typing import Annotated
 
 from pydantic import AfterValidator
 
+from cloud_conversations.environment.items import PIP_SPEC
+from cloud_conversations.validator.rubric import PACKAGE
+
 # Files that say what a repository needs, at its top level or in its CI workflows.
 _SETUP_FILES = re.compile(
     r"(readme(\.\w+)?|requirements[\w.-]*\.txt|pyproject\.toml|setup\.(py|cfg)|pipfile"
@@ -21,6 +24,25 @@ _SETUP_FILES = re.compile(
     r"|\.github/workflows/[\w.-]+\.ya?ml)",
     re.IGNORECASE,
 )
+# Folders that hold an artifact's setup files and scripts.
+_SETUP_FOLDERS = re.compile(r"scripts?|ae|artifacts?|ae[-_]experiments?", re.IGNORECASE)
+_SCRIPT = re.compile(r"[\w.-]+\.(sh|bash)", re.IGNORECASE)
+_SETUP_SCRIPT = re.compile(
+    r"[\w.-]*(setup|install|build|deps|dependencies)[\w.-]*\.(sh|bash)", re.IGNORECASE
+)
+_README = re.compile(r"readme(\.\w+)?", re.IGNORECASE)
+_HEADING = re.compile(r"(#{1,6})\s+(.*)")
+_SETUP_HEADING = re.compile(
+    r"install|set ?up|prerequisite|requirement|dependenc|getting started|quick ?start|build",
+    re.IGNORECASE,
+)
+_CODE_FENCE = re.compile(r"\s*(```|~~~)")
+_INSTALLS = (
+    ("system_package", PACKAGE, re.compile(r"(?:sudo\s+)?(?:apt-get|apt|yum|dnf) install (.+)")),
+    ("pip_package", PIP_SPEC, re.compile(r"(?:sudo\s+)?(?:python3? -m )?pip3? install (.+)")),
+)
+# pip options whose value is a file or a path, not a package.
+_PIP_FILE_OPTIONS = frozenset({"-r", "--requirement", "-c", "--constraint", "-e", "--editable"})
 _PYTHON = re.compile(r"\s*(3\.[0-9]+)")
 _TORCH_CUDA = re.compile(r"\+cu([0-9]{2,3})\b")
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(\S+)", re.IGNORECASE | re.MULTILINE)
@@ -56,14 +78,29 @@ class Fact:
 
 
 @dataclass(frozen=True)
+class Package:
+    # system_package or pip_package.
+    key: str
+    name: str
+    # The README that says to install it.
+    path: str
+
+
+@dataclass(frozen=True)
 class Repository:
     url: str
     ref: str
     commit: str
-    # Each setup file's text, cut to file_chars.
+    # Each setup file's text, in the order it is shown.
     files: dict[str, str]
     # python_version, cuda, and os_release, if a file names them.
     facts: dict[str, Fact]
+    # Setup files past the character budget.
+    left_out: tuple[str, ...] = ()
+    # The repository's own setup scripts, which the user runs.
+    scripts: tuple[str, ...] = ()
+    # Packages its READMEs say to install.
+    packages: tuple[Package, ...] = ()
 
 
 def read(
@@ -73,6 +110,7 @@ def read(
     *,
     max_bytes: int,
     file_chars: int,
+    total_chars: int,
     timeout_s: float,
     user_agent: str,
 ) -> Repository:
@@ -98,8 +136,19 @@ def read(
         raise RepositoryError(f"{url} has no public archive at {commit}")
     if len(body) > max_bytes:
         raise RepositoryError(f"{url} is larger than {max_bytes} bytes")
-    files = _setup_files(body, file_chars)
-    return Repository(url=url, ref=ref, commit=commit, files=files, facts=_facts(files))
+    found = _setup_files(body, file_chars, total_chars)
+    files: dict[str, str] = {}
+    left = total_chars
+    for path, text in found:
+        if text is not None and left > 0:
+            files[path] = text[:left]
+            left -= len(files[path])
+    return Repository(
+        url=url, ref=ref, commit=commit, files=files, facts=_facts(files),
+        left_out=tuple(p for p, text in found if text is not None and p not in files),
+        scripts=tuple(p for p, text in found if text is None),
+        packages=_packages(files),
+    )
 
 
 def refs(url: str, *, timeout_s: float, user_agent: str) -> dict[str, str] | None:
@@ -151,21 +200,87 @@ def _fetch(url: str, timeout_s: float, user_agent: str, limit: int = -1) -> byte
         raise UnreachableError(f"{url} could not be reached: {exc}") from exc
 
 
-def _setup_files(archive: bytes, file_chars: int) -> dict[str, str]:
-    files: dict[str, str] = {}
+def _setup_files(
+    archive: bytes, file_chars: int, total_chars: int
+) -> list[tuple[str, str | None]]:
+    """Each setup file's path and text, most useful first. A shell script has no text."""
+    found: list[tuple[int, int, str, str | None]] = []
     try:
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
             for member in tar:
                 # Every path starts with the archive's own top folder.
                 _, _, path = member.name.partition("/")
-                if not member.isfile() or not _SETUP_FILES.fullmatch(path):
+                rank = _rank(path) if member.isfile() else None
+                handle = tar.extractfile(member) if rank is not None else None
+                if rank is None or handle is None:
                     continue
-                handle = tar.extractfile(member)
-                if handle is not None:
-                    files[path] = handle.read(file_chars * 4).decode(errors="replace")[:file_chars]
+                name = path.rpartition("/")[2]
+                if _SCRIPT.fullmatch(name):
+                    found.append((rank, path.count("/"), path, None))
+                    continue
+                text = handle.read(total_chars * 4).decode(errors="replace")
+                if _README.fullmatch(name):
+                    text = _setup_sections(text, file_chars)
+                found.append((rank, path.count("/"), path, text[:file_chars]))
     except (tarfile.TarError, EOFError) as exc:
         raise RepositoryError(f"the archive is not a gzipped tar: {exc}") from exc
-    return files
+    return [(path, text) for _, _, path, text in sorted(found)]
+
+
+def _rank(path: str) -> int | None:
+    """Where a file comes in the read, or None if it is not a setup file."""
+    if _SETUP_FILES.fullmatch(path):
+        return 0
+    folders, _, name = path.rpartition("/")
+    in_setup_folder = not folders or any(
+        _SETUP_FOLDERS.fullmatch(folder) for folder in folders.split("/")
+    )
+    if _SETUP_SCRIPT.fullmatch(name):
+        return 1 if in_setup_folder else 2
+    if in_setup_folder and (_SCRIPT.fullmatch(name) or _SETUP_FILES.fullmatch(name)):
+        return 3
+    return None
+
+
+def _setup_sections(text: str, limit: int) -> str:
+    """A README's setup and install sections, if it is longer than limit."""
+    if len(text) <= limit:
+        return text
+    lines = text.splitlines(keepends=True)
+    headings: list[tuple[int, int, str]] = []
+    fenced = False
+    for at, line in enumerate(lines):
+        if _CODE_FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (heading := _HEADING.match(line)) is not None:
+            headings.append((at, len(heading.group(1)), heading.group(2)))
+    sections: list[str] = []
+    end = 0
+    for n, (start, level, title) in enumerate(headings):
+        if start < end or not _SETUP_HEADING.search(title):
+            continue
+        end = next((at for at, deeper, _ in headings[n + 1 :] if deeper <= level), len(lines))
+        sections.append("".join(lines[start:end]))
+    return "\n".join(sections) if sections else text
+
+
+def _packages(files: dict[str, str]) -> tuple[Package, ...]:
+    found: dict[tuple[str, str], Package] = {}
+    for path, text in files.items():
+        if not _README.fullmatch(path.rpartition("/")[2]):
+            continue
+        for line in text.replace("\\\n", " ").replace("`", "\n").splitlines():
+            for command in re.split(r"&&|\|\||;", line):
+                for key, name, install in _INSTALLS:
+                    words = install.fullmatch(command.strip())
+                    if words is None:
+                        continue
+                    after_file_option = False
+                    for word in words.group(1).split():
+                        if not (after_file_option or word.startswith("-")) and name.fullmatch(word):
+                            found.setdefault((key, word), Package(key, word, path))
+                        after_file_option = word in _PIP_FILE_OPTIONS
+    return tuple(found.values())
 
 
 def _facts(files: dict[str, str]) -> dict[str, Fact]:

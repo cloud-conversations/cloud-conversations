@@ -33,9 +33,13 @@ To change what was asked for, reply with a revise:
 Revise when the description asks for something that cannot be had here: hardware
 that is not free in this window, an image or a package that does not exist. The experiment
 description agent writes a new version. If this run holds anything, the user decides
-whether to release it and build that version as a new run. `change` is one sentence,
-so say what to change and what to keep. The experiment description agent also sees
-what the host measured.
+whether to release it and build that version as a new run. In `change`, name each item
+to change and what to change it to, and say what to keep. The experiment description
+agent also sees what the host measured.
+
+An install failure lists every item that failed, and every item skipped because an
+item it needs failed. Name every failed item in one revise. Leave a skipped item as it
+is.
 
 Revise also when the host is right and a check is wrong: its expected value is in a
 form the host never reports, or it checks something the user did not ask for. Compare
