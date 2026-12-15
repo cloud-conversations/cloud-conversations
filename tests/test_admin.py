@@ -9,12 +9,21 @@ import pytest
 from fastapi.routing import APIRoute
 
 import cloud_conversations.db.store as store
+from cloud_conversations import oidc
 from cloud_conversations.api.app import app
 from cloud_conversations.api.deps import config, session_hash
 from cloud_conversations.schema.runs import RunState
 from tests.conftest import ALICE, BOB
 
 pytestmark = pytest.mark.usefixtures("logged_in", "alice_is_an_admin")
+
+
+@pytest.fixture(autouse=True)
+def revoked(monkeypatch) -> list[str]:
+    """Each refresh token revoked at Keycloak."""
+    tokens: list[str] = []
+    monkeypatch.setattr(oidc, "revoke", lambda service, login, token: tokens.append(token))
+    return tokens
 
 
 _ADMIN_ROUTES = sorted(
@@ -51,6 +60,13 @@ def test_disabling_a_user_ends_their_sessions_and_leaves_their_hardware(
     assert (shown["disabled_reason"], shown["open_sessions"]) == ("a runaway script", 0)
     assert client.get("/me", headers=BOB).status_code == 401
     assert [r.provider_id for r in store.live_resources(run_id)] == ["lease-of-bob"]
+
+
+def test_disabling_a_user_deletes_and_revokes_their_stored_login(client, owner_b, revoked):
+    client.patch(f"/admin/users/{owner_b}", json={"disabled": True, "reason": "r"}, headers=ALICE)
+
+    assert store.delete_refresh_token(owner_b) is None
+    assert revoked == ["a refresh token"]
 
 
 def test_an_enabled_user_may_log_in_again(client, owner_b):

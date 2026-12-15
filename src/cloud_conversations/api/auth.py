@@ -7,6 +7,8 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -17,6 +19,7 @@ from fastapi.responses import RedirectResponse
 
 import cloud_conversations.db.store as store
 from cloud_conversations import crypt, local_users, oidc
+from cloud_conversations.adapter import credentials
 from cloud_conversations.api.deps import (
     SESSION_COOKIE,
     config,
@@ -38,6 +41,10 @@ WAITING = "an admin must approve this account before you can use it"
 DENIED = "an admin denied access to this account"
 
 _T = TypeVar("_T")
+
+# Recent local login attempts by username, as monotonic times.
+_ATTEMPTS: dict[str, list[float]] = {}
+_ATTEMPTS_LOCK = threading.Lock()
 
 router = APIRouter(prefix="/auth")
 
@@ -161,9 +168,12 @@ def local(attempt: LocalLogin) -> Response:
     service = config().service
     if not service.local_login or service.local_users_testbed is None:
         raise HTTPException(status_code=404, detail="Not Found")
+    _count_attempt(attempt.name, service)
     user_id = local_users.check(service.local_users_testbed, attempt.name, attempt.password)
     if user_id is None:
         raise HTTPException(status_code=401, detail="wrong username or password")
+    with _ATTEMPTS_LOCK:
+        _ATTEMPTS.pop(attempt.name, None)
     _refuse_if_disabled(user_id)
     session = secrets.token_urlsafe(32)
     store.start_session(user_id, session_hash(session), _session_expiry(service))
@@ -174,11 +184,14 @@ def local(attempt: LocalLogin) -> Response:
 
 @router.post("/logout")
 def logout(request: Request) -> RedirectResponse:
-    """End the session here, and the login at the user's testbed."""
+    """Log the user out here and at their testbed."""
     service = config().service
     token = request.cookies.get(cookie_name(SESSION_COOKIE))
     caller = store.session_user(session_hash(token)) if token else None
-    if token:
+    if caller is not None:
+        store.end_sessions(caller.user_id)
+        credentials.forget_login(caller.user_id, service)
+    elif token:
         store.end_session(session_hash(token))
     if caller is None or local_users.is_local(caller.user_id) or (
         caller.testbed not in config().logins()
@@ -196,6 +209,17 @@ def logout(request: Request) -> RedirectResponse:
     )
     _delete_cookie(response, SESSION_COOKIE)
     return response
+
+
+def _count_attempt(name: str, service: Service) -> None:
+    """Raises 429 if the name has used its local login attempts."""
+    now = time.monotonic()
+    with _ATTEMPTS_LOCK:
+        recent = [t for t in _ATTEMPTS.get(name, []) if now - t < service.local_login_window_s]
+        if len(recent) >= service.local_login_attempts:
+            _ATTEMPTS[name] = recent
+            raise HTTPException(status_code=429, detail="too many failed logins; try again later")
+        _ATTEMPTS[name] = [*recent, now]
 
 
 def _claims(testbed: str) -> LoginClaims:

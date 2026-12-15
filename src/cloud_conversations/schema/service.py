@@ -82,6 +82,9 @@ class Service(BaseModel):
     local_login: bool = False
     # The testbed local test users belong to.
     local_users_testbed: str | None = None
+    # Failed local logins each username gets in local_login_window_s.
+    local_login_attempts: int = Field(default=5, ge=1)
+    local_login_window_s: float = Field(default=900.0, gt=0)
 
     @property
     def session_s(self) -> float:

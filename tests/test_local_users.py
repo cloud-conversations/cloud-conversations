@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 import cloud_conversations.db.store as store
 from cloud_conversations import local_users, oidc
 from cloud_conversations.adapter.credentials import CredentialsError
+from cloud_conversations.api import auth
 from cloud_conversations.api.app import app
+from cloud_conversations.schema.service import Service
 from cloud_conversations.worker import runs
 from tests.conftest import LOGIN, PUBLISHED_CONFIG, TEST_DB_URL
 
@@ -31,6 +33,7 @@ def _local_login(tmp_path, monkeypatch, on: bool) -> None:
 @pytest.fixture()
 def local_login(tmp_path, monkeypatch):
     _local_login(tmp_path, monkeypatch, on=True)
+    auth._ATTEMPTS.clear()  # noqa: SLF001
 
 
 def _log_in(client, name: str, password: str):
@@ -55,6 +58,28 @@ def test_a_wrong_password_and_an_unknown_user_get_the_same_reply(local_login, cl
 
     assert (wrong.status_code, wrong.json()) == (401, {"detail": "wrong username or password"})
     assert (unknown.status_code, unknown.json()) == (wrong.status_code, wrong.json())
+
+
+def test_a_name_out_of_login_attempts_is_refused_even_with_the_right_password(
+    local_login, client
+):
+    local_users.add("chameleon", "alice", PASSWORD)
+    for _ in range(Service().local_login_attempts):
+        _log_in(client, "alice", "not the password at all")
+
+    refused = _log_in(client, "alice", PASSWORD)
+
+    assert (refused.status_code, refused.json()) == (
+        429, {"detail": "too many failed logins; try again later"}
+    )
+
+
+def test_a_login_forgets_the_failed_attempts_before_it(local_login, client):
+    local_users.add("chameleon", "alice", PASSWORD)
+    for _ in range(2):
+        for _ in range(Service().local_login_attempts - 1):
+            _log_in(client, "alice", "not the password at all")
+        assert _log_in(client, "alice", PASSWORD).status_code == 204
 
 
 def test_a_disabled_local_user_is_refused_with_the_reason(local_login, client):
