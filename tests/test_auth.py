@@ -44,6 +44,7 @@ def keycloak(monkeypatch):
         "token_endpoint": f"{ISSUER}/protocol/openid-connect/token",
         "userinfo_endpoint": f"{ISSUER}/protocol/openid-connect/userinfo",
         "end_session_endpoint": f"{ISSUER}/protocol/openid-connect/logout",
+        "revocation_endpoint": f"{ISSUER}/protocol/openid-connect/revoke",
     }
 
     def answer(url, timeout_s, *, form=None, bearer=None):
@@ -58,6 +59,8 @@ def keycloak(monkeypatch):
             }
         if url == published["userinfo_endpoint"]:
             return userinfo
+        if url == published["revocation_endpoint"]:
+            return {}
         raise AssertionError(url)
 
     monkeypatch.setattr(oidc, "call", answer)
@@ -343,6 +346,36 @@ def test_logging_out_ends_the_session_and_the_chameleon_login(client, keycloak):
     }
 
 
+def test_logging_out_deletes_and_revokes_the_stored_chameleon_login(client, keycloak):
+    _log_in(client)
+
+    client.post("/auth/logout", headers={"Origin": PAGE})
+
+    with psycopg.connect(TEST_DB_URL) as conn:
+        stored = conn.execute(
+            "SELECT 1 FROM auth.refresh_tokens WHERE user_id = 'chameleon:sub-alice'"
+        ).fetchone()
+    revoke_url = keycloak["published"]["revocation_endpoint"]
+    revoked = [c["form"] for c in keycloak["calls"] if c["url"] == revoke_url]
+    assert stored is None
+    assert revoked == [{
+        "token": "refresh-1",
+        "token_type_hint": "refresh_token",
+        "client_id": CLIENT_ID,
+        "client_secret": LOGIN["CC_OIDC_CHAMELEON_CLIENT_SECRET"],
+    }]
+
+
+def test_logging_out_ends_the_users_other_sessions(client, keycloak):
+    _log_in(client)
+    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+    store.start_session("chameleon:sub-alice", session_hash("laptop"), tomorrow)
+
+    client.post("/auth/logout", headers={"Origin": PAGE})
+
+    assert store.session_user(session_hash("laptop")) is None
+
+
 def test_another_site_cannot_log_a_user_out(client, keycloak):
     sent = _start(client)
     client.get("/auth/callback", params={"code": "code-1", "state": sent["state"]})
@@ -435,6 +468,14 @@ def test_calls_to_keycloak_name_cloud_conversations_as_their_user_agent(monkeypa
 
     expected = f"cloud-conversations/{version('cloud-conversations')}"
     assert sent[0].get_header("User-agent") == expected
+
+
+def test_an_empty_reply_from_keycloak_is_an_empty_answer(monkeypatch):
+    import io
+
+    monkeypatch.setattr(oidc.urllib.request, "urlopen", lambda request, timeout: io.BytesIO(b""))
+
+    assert oidc.call(f"{ISSUER}/protocol/openid-connect/revoke", 1.0, form={"token": "t"}) == {}
 
 
 def test_every_missing_login_setting_is_named(monkeypatch):

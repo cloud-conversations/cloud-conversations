@@ -277,6 +277,7 @@ def patch_user(
         raise HTTPException(status_code=422, detail="you cannot disable your own account")
     if patch.disabled and patch.reason:
         store.disable_user(user_id, patch.reason)
+        credentials.forget_login(user_id, config().service)
     elif patch.disabled is False:
         store.enable_user(user_id)
     if patch.approval == "approved":

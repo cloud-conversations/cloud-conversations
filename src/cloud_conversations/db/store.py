@@ -2443,6 +2443,16 @@ def locked_refresh_token(user_id: str, conn: psycopg.Connection[Any]) -> str | N
     return row["refresh_token"] if row else None
 
 
+def delete_refresh_token(user_id: str) -> str | None:
+    """Delete the user's encrypted refresh token, and return it."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "DELETE FROM auth.refresh_tokens WHERE user_id = %s RETURNING refresh_token",
+            [user_id],
+        ).fetchone()
+    return row["refresh_token"] if row else None
+
+
 def save_refresh_token(user_id: str, refresh_token: str, conn: psycopg.Connection[Any]) -> None:
     conn.execute(
         "UPDATE auth.refresh_tokens SET refresh_token = %s, updated_at = now() WHERE user_id = %s",

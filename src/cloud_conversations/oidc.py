@@ -98,6 +98,19 @@ def refresh(service: Service, login: Client, refresh_token: str) -> dict[str, An
         raise
 
 
+def revoke(service: Service, login: Client, refresh_token: str) -> None:
+    call(
+        endpoints(login.issuer, service.oidc_s)["revocation_endpoint"],
+        service.oidc_s,
+        form={
+            "token": refresh_token,
+            "token_type_hint": "refresh_token",
+            "client_id": login.client_id,
+            "client_secret": login.secret,
+        },
+    )
+
+
 def userinfo(service: Service, login: Client, access_token: str) -> dict[str, Any]:
     return call(
         endpoints(login.issuer, service.oidc_s)["userinfo_endpoint"],
@@ -136,7 +149,8 @@ def call(
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout_s) as reply:
-            body: dict[str, Any] = json.load(reply)
+            raw = reply.read()
+            body: dict[str, Any] = json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         said = exc.read().decode(errors="replace")[:300]
         raise _Refused(exc.code, f"the login server answered {exc.code} at {url}: {said}") from exc

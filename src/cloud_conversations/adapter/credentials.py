@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 from dataclasses import dataclass
 from types import ModuleType
 
@@ -13,6 +14,8 @@ from cloud_conversations.adapter.protocol import TestbedAdapter
 from cloud_conversations.audit import audited
 from cloud_conversations.config import Config, testbed_of
 from cloud_conversations.schema.service import Service
+
+log = logging.getLogger(__name__)
 
 
 class CredentialsError(Exception):
@@ -114,3 +117,14 @@ def _package(testbed: str) -> ModuleType:
         if exc.name != name:
             raise
         raise ValueError(f"testbed {testbed!r} has no adapter") from exc
+
+
+def forget_login(owner_id: str, service: Service) -> None:
+    """Delete the user's stored login, and revoke it at the login provider."""
+    stored = store.delete_refresh_token(owner_id)
+    if stored is None:
+        return
+    try:
+        oidc.revoke(service, oidc.client(testbed_of(owner_id)), crypt.decrypt(stored))
+    except (oidc.OidcError, crypt.CryptError) as exc:
+        log.warning("could not revoke the login of %s: %s", owner_id, exc)

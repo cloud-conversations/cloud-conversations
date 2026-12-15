@@ -148,6 +148,8 @@ Set these under `[defaults]`.
 | `max_active_experiments_per_user` | 4 | running builds plus runs with live hardware, for each user |
 | `local_login` | false | whether the login page offers local test users a password form |
 | `local_users_testbed` | none | the testbed local test users belong to. Required with `local_login`, and by the three local-user commands. |
+| `local_login_attempts` | 5 | failed local logins each username gets in `local_login_window_s` |
+| `local_login_window_s` | 900 | seconds over which failed local logins are counted |
 
 ## Environment
 
