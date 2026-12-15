@@ -12,6 +12,7 @@ from typing import Any
 
 from cloud_conversations.adapter.chameleon.catalog import CatalogError, is_hypervisor
 from cloud_conversations.adapter.protocol import Flavor
+from cloud_conversations.config import USER_AGENT
 from cloud_conversations.schema.search import Candidate, Candidates, NodeQuery
 
 _BYTES_PER_GB = 1_073_741_824
@@ -169,7 +170,8 @@ def _search_pages(url: str, params: dict[str, str], timeout_s: float) -> list[di
 def _get(url: str, params: dict[str, str], timeout_s: float) -> dict[str, Any]:
     full = f"{url}?{urllib.parse.urlencode(params)}"
     try:
-        with urllib.request.urlopen(full, timeout=timeout_s) as response:
+        request = urllib.request.Request(full, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
             payload = json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise CatalogError(f"{full}: {exc}") from exc

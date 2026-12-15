@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from openai import OpenAI
 from pydantic import BaseModel
 
-from cloud_conversations.config import MAX_TEMPERATURE, MIN_TEMPERATURE, Settings
+from cloud_conversations.config import MAX_TEMPERATURE, MIN_TEMPERATURE, USER_AGENT, Settings
 
 API_KEY_ENV = "CC_LLM_API_KEY"
 BASE_URL_ENV = "CC_LLM_BASE_URL"
@@ -45,7 +45,11 @@ class LLMClient:
         temperature: float,
     ) -> None:
         self._client = OpenAI(
-            base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=max_retries
+            base_url=base_url,
+            api_key=api_key,
+            timeout=timeout_s,
+            max_retries=max_retries,
+            default_headers={"User-Agent": USER_AGENT},
         )
         self._model = model
         self._temperature = temperature

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from cloud_conversations.adapter.chameleon import search
 from cloud_conversations.adapter.chameleon.catalog import CatalogError
 from cloud_conversations.adapter.chameleon.search import (
     flavor_availability,
@@ -15,6 +17,7 @@ from cloud_conversations.adapter.chameleon.search import (
     search_nodes,
 )
 from cloud_conversations.adapter.protocol import Flavor
+from cloud_conversations.config import USER_AGENT
 from cloud_conversations.schema.search import NodeQuery
 from tests.loopback import node, page, serving
 
@@ -312,3 +315,22 @@ def test_a_site_the_reference_api_does_not_publish_cannot_be_searched():
             5.0,
         )
     assert asked == []
+
+
+def test_searches_name_cloud_conversations_as_their_user_agent(monkeypatch):
+    sent: list = []
+
+    def urlopen(request, timeout):
+        sent.append(request)
+        return io.BytesIO(json.dumps(page()).encode())
+
+    monkeypatch.setattr(search.urllib.request, "urlopen", urlopen)
+
+    search_nodes(
+        "https://api.example.org",
+        NodeQuery(reserve_by="node_type", gpu=True, duration_hours=2, intent="a GPU node"),
+        UID_FOR,
+        1.0,
+    )
+
+    assert sent[0].get_header("User-agent") == USER_AGENT

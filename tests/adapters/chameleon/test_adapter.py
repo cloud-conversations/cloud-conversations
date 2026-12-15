@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import keystoneauth1.plugin
+import keystoneauth1.session
 import pytest
 from keystoneauth1 import exceptions as ks
 
@@ -29,7 +30,7 @@ from cloud_conversations.adapter.errors import (
     TransientError,
     UnschedulableError,
 )
-from cloud_conversations.config import resource_name
+from cloud_conversations.config import USER_AGENT, resource_name
 from cloud_conversations.schema.search import NodeQuery
 from tests.conftest import BOBS_KEY, FAST, PUBLISHED_CONFIG
 from tests.loopback import node, page, serving
@@ -1016,6 +1017,16 @@ def test_each_site_gets_one_session_at_its_own_keystone(stubs):
 
     assert asked == ["https://chi.uc.invalid:5000/v3", "https://kvm.tacc.invalid:5000/v3"]
     assert (uc.region_name, kvm.region_name) == ("CHI@UC", "KVM@TACC")
+
+
+def test_openstack_calls_name_cloud_conversations_as_their_user_agent(stubs):
+    adapter = ChameleonAdapter(
+        logins=_everywhere(Login(auth=lambda _url: _StubAuth())), config=_CONFIG
+    )
+
+    session = adapter._session("CHI@UC").session  # noqa: SLF001
+
+    assert session.user_agent == f"{USER_AGENT} {keystoneauth1.session.DEFAULT_USER_AGENT}"
 
 
 def test_unknown_site_is_rejected(chameleon):

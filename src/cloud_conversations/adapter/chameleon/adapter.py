@@ -65,7 +65,7 @@ from cloud_conversations.adapter.protocol import (
     Resource,
     SiteDescriptor,
 )
-from cloud_conversations.config import Config, ConfigError, Settings, resource_name
+from cloud_conversations.config import USER_AGENT, Config, ConfigError, Settings, resource_name
 from cloud_conversations.schema.search import Candidates, NodeQuery
 
 log = logging.getLogger(__name__)
@@ -174,7 +174,9 @@ class ChameleonAdapter:
                     code="no_credentials",
                 )
             session = keystoneauth1.adapter.Adapter(
-                keystoneauth1.session.Session(auth=login.auth(self._descriptor(site).auth_url)),
+                keystoneauth1.session.Session(
+                    auth=login.auth(self._descriptor(site).auth_url), user_agent=USER_AGENT
+                ),
                 region_name=site,
                 interface="public",
             )

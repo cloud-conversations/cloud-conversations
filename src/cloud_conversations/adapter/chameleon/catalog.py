@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 from cloud_conversations.adapter.errors import TransientError
 from cloud_conversations.adapter.protocol import Flavor, NodeType
+from cloud_conversations.config import USER_AGENT
 
 
 class CatalogError(TransientError):
@@ -79,7 +80,8 @@ def is_hypervisor(node: dict[str, Any]) -> bool:
 
 def _get(url: str, timeout_s: float) -> list[dict[str, Any]]:
     try:
-        with urllib.request.urlopen(url, timeout=timeout_s) as response:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
             payload = json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise CatalogError(f"{url}: {exc}") from exc

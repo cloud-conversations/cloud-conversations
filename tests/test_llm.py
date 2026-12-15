@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_conversations.config import Settings
+from cloud_conversations.config import USER_AGENT, Settings
 from cloud_conversations.llm.client import (
     API_KEY_ENV,
     BASE_URL_ENV,
@@ -117,6 +117,14 @@ def stub_openai(monkeypatch):
 
 def _client() -> LLMClient:
     return LLMClient("https://llm.invalid/v1", "sk-test", "llama-70b", 30.0, 2, 0.0)
+
+
+def test_calls_to_the_model_name_cloud_conversations_as_their_user_agent(stub_openai):
+    built = stub_openai(None)
+
+    _client()
+
+    assert built[0].kwargs["default_headers"] == {"User-Agent": USER_AGENT}
 
 
 def test_a_completion_becomes_a_reply(stub_openai):
