@@ -6,6 +6,7 @@ import os
 import tomllib
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -30,7 +31,7 @@ DEFAULT_DNS_PROBE_HOST = "example.com"
 RESOURCE_PREFIX = "cc"
 
 # The User-Agent of every HTTP request Cloud Conversations makes.
-USER_AGENT = "cloud-conversations"
+USER_AGENT = f"cloud-conversations/{version('cloud-conversations')}"
 
 MIN_TEMPERATURE = 0.0
 MAX_TEMPERATURE = 2.0

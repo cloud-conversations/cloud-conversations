@@ -7,6 +7,7 @@ import hashlib
 import json
 import urllib.parse
 from datetime import datetime, timedelta, timezone
+from importlib.metadata import version
 
 import psycopg
 import pytest
@@ -432,7 +433,8 @@ def test_calls_to_keycloak_name_cloud_conversations_as_their_user_agent(monkeypa
 
     oidc.call(f"{ISSUER}/.well-known/openid-configuration", 1.0)
 
-    assert sent[0].get_header("User-agent") == "cloud-conversations"
+    expected = f"cloud-conversations/{version('cloud-conversations')}"
+    assert sent[0].get_header("User-agent") == expected
 
 
 def test_every_missing_login_setting_is_named(monkeypatch):

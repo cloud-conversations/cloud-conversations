@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
 
-from cloud_conversations.adapter.chameleon import public
+from cloud_conversations.adapter.chameleon import catalog, public
 from cloud_conversations.adapter.chameleon.catalog import CatalogError, fetch_node_types
-from cloud_conversations.config import Adapter, Config, Settings
+from cloud_conversations.config import USER_AGENT, Adapter, Config, Settings
 from tests.conftest import KINDS
 from tests.loopback import serving
 
@@ -103,3 +105,17 @@ def test_the_catalog_maps_the_reference_api_schema():
 def test_the_catalog_rejects_an_unusable_response():
     with serving({"unexpected": "shape"}) as (root, _), pytest.raises(CatalogError):
         fetch_node_types(f"{root}/nodes", 5.0)
+
+
+def test_catalog_requests_name_cloud_conversations_as_their_user_agent(monkeypatch):
+    sent: list = []
+
+    def urlopen(request, timeout):
+        sent.append(request)
+        return io.BytesIO(b'{"items": []}')
+
+    monkeypatch.setattr(catalog.urllib.request, "urlopen", urlopen)
+
+    fetch_node_types("https://api.example.org/sites/uc/clusters/chameleon/nodes", 1.0)
+
+    assert sent[0].get_header("User-agent") == USER_AGENT
