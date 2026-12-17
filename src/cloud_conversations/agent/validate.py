@@ -60,6 +60,9 @@ _NARROWING = ("node_type", "flavor", "arch", "gpu", "infiniband", "min_ram_gb")
 # A repository address in prose, with or without its scheme.
 _ADDRESS = re.compile(r"(?:https?://)?[\w-]+(?:\.[\w-]+)+/[\w./%~+-]+")
 
+# The path of a branch, file or commit page in a repository URL.
+_PAGE = re.compile(r"/(?:-/)?(?:tree|blob|commit)/.*")
+
 # A note saying something cannot be installed or is not recognised.
 _NOT_INSTALLED = re.compile(r"(cannot|\bnot\b|n['’]t\b).*\b(install|recogni[sz]e)", re.IGNORECASE)
 
@@ -217,7 +220,8 @@ def validate_named(urls: Sequence[str], named: Collection[str]) -> list[str]:
 def _address(url: str) -> str:
     """A repository URL without its scheme, trailing slash or .git."""
     bare = url.lower().removeprefix("https://").removeprefix("http://")
-    return bare.rstrip(".,;:)").removesuffix("/").removesuffix(".git")
+    bare = _PAGE.sub("", bare.rstrip(".,;:)"))
+    return bare.removesuffix("/").removesuffix(".git")
 
 
 def validate_against_repositories(

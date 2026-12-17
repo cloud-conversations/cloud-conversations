@@ -929,6 +929,11 @@ def test_a_repository_the_user_wrote_without_its_scheme_is_given():
     assert validate_named([f"{REPOSITORY}.git"], named) == []
 
 
+def test_a_repository_the_user_linked_by_its_branch_page_is_given():
+    named = named_repositories("install https://github.com/alice/model/tree/hw-drift", [])
+    assert validate_named([REPOSITORY], named) == []
+
+
 def test_a_repository_the_description_holds_is_given():
     assert validate_named([REPOSITORY], named_repositories("make it larger", [_CLONED])) == []
 
