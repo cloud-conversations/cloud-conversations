@@ -151,10 +151,9 @@ def answer_reply(**over) -> str:
             {"key": "node_type", "value": "compute_skylake", "source": "stated"},
             {"key": "os_release", "value": "Ubuntu 24.04", "source": "default"},
         ],
-        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                    "comparator": "eq"},
-                   {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
-                    "comparator": "prefix", "from_requirement": "os_release"}],
+        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}},
+                   {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 24.04"},
+                    "from_requirement": "os_release"}],
         **over,
     }})
 

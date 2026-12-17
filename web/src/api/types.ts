@@ -248,10 +248,13 @@ interface ImageChoice {
 
 export interface Check {
   id: string;
+  stage: "env_setup" | "artifact_build";
+  description: string;
   kind: string;
   target?: string | null;
-  expected: unknown;
-  comparator: string;
+  path?: string | null;
+  /** One comparator and its value, as in {"gte": 2}. */
+  expect: Record<string, unknown>;
   from_requirement?: string | null;
 }
 
@@ -353,8 +356,9 @@ export interface CheckResult {
   check_id: string;
   kind: string;
   target?: string | null;
-  expected: unknown;
-  actual: unknown;
+  path?: string | null;
+  expect: Record<string, unknown>;
+  measured: unknown;
   passed: boolean;
 }
 

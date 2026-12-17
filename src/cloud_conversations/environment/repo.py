@@ -13,8 +13,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator
 
-from cloud_conversations.environment.items import PIP_SPEC
-from cloud_conversations.validator.rubric import PACKAGE
+from cloud_conversations.environment.items import PACKAGE, PIP_SPEC
 
 # Files that say what a repository needs, at its top level or in its CI workflows.
 _SETUP_FILES = re.compile(

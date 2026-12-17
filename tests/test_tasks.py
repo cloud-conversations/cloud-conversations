@@ -321,7 +321,7 @@ def test_a_build_stops_an_install_before_its_time_limit(
     from cloud_conversations.adapter.protocol import ExecResult
     from cloud_conversations.environment.install import InstallSeconds
     from cloud_conversations.schema.description import Requirement
-    from cloud_conversations.validator.rubric import Check
+    from cloud_conversations.schema.rubric import Check
     from tests.conftest import FAST
 
     # The job may run two seconds past one SSH call, and an install may take five.
@@ -343,8 +343,8 @@ def test_a_build_stops_an_install_before_its_time_limit(
     monkeypatch.setattr(FakeAdapter, "ssh_exec", never_done)
     thread = store.create_thread(owner_a, "New chat", ssh_key_ref="cc-keypair")
     jq = Requirement(key="system_package", value="jq", source="stated")
-    check = Check(id="jq", kind="package_installed", target="jq", expected=True,
-                  comparator="eq", from_requirement="system_package")
+    check = Check(id="jq", kind="package_installed", target="jq", expect={"eq": True},
+                  from_requirement="system_package")
     requirements = bm_requirements.model_copy(
         update={"site": "FAKE@BM", "items": [*bm_requirements.items, jq]}
     )

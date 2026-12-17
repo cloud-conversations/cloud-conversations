@@ -31,8 +31,8 @@ from cloud_conversations.audit import audited
 from cloud_conversations.config import Adapter, Config, Settings
 from cloud_conversations.runner import sequential
 from cloud_conversations.schema.description import ImageChoice, Requirement, Requirements
+from cloud_conversations.schema.rubric import Check
 from cloud_conversations.schema.runs import RunState
-from cloud_conversations.validator.rubric import Check
 from cloud_conversations.worker import runs
 from tests.conftest import BARE_METAL, BOBS_KEY, FAKE_SETTINGS, KINDS, TEST_DB_URL
 from tests.fakes import FailureConfig, FakeModel, FaultyAdapter, Shelf, knowledge_search
@@ -47,16 +47,16 @@ _SKYLAKE = NodeType(
 _UBUNTU = Image(image_id="img-2404", name="CC-Ubuntu24.04", os_release="Ubuntu 24.04")
 
 _RUBRIC = [
-    Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+    Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
           from_requirement="os_release"),
-    Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+    Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
 ]
 
 # A rubric the built host fails.
 _WRONG_RUBRIC = [
-    Check(id="os", kind="os_release", expected="Ubuntu 22.04", comparator="prefix",
+    Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 22.04"},
           from_requirement="os_release"),
-    Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+    Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
 ]
 
 
@@ -180,9 +180,9 @@ def _answer(hours: int = 2, packages: tuple[str, ...] = ()) -> str:
             *(r.model_dump() for r in _packages(*packages)),
         ],
         "rubric": [
-            {"id": "ssh", "kind": "ssh_reachable", "expected": True, "comparator": "eq"},
-            {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
-             "comparator": "prefix", "from_requirement": "os_release"},
+            {"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}},
+            {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 24.04"},
+             "from_requirement": "os_release"},
             *(c.model_dump() for c in _package_checks(*packages)),
         ],
     }})
@@ -194,7 +194,7 @@ def _packages(*names: str) -> list[Requirement]:
 
 def _package_checks(*names: str) -> list[Check]:
     return [
-        Check(id=f"pkg{i}", kind="package_installed", target=n, expected=True, comparator="eq",
+        Check(id=f"pkg{i}", kind="package_installed", target=n, expect={"eq": True},
               from_requirement="system_package")
         for i, n in enumerate(names)
     ]
@@ -451,7 +451,7 @@ def test_a_revision_shows_the_description_agent_what_the_host_measured(owner_a):
     _, _, _, model = _checks_only_revision(owner_a)
 
     (opening,) = [m["content"] for m in model.calls[1] if m["role"] == "user"]
-    assert "  os: expected 'Ubuntu 22.04', measured 'Ubuntu 24.04'\n" in opening
+    assert "  os: expect {\"prefix\": \"Ubuntu 22.04\"}, measured 'Ubuntu 24.04'\n" in opening
 
 
 def test_a_confirmed_recheck_checks_the_same_host_with_the_new_checks(owner_a, monkeypatch):
@@ -833,7 +833,7 @@ def test_a_rubric_failure_reaches_the_agent_with_its_measurements(owner_a):
         4, 3, 40,
     )
 
-    assert "expected 'Ubuntu 24.04', got 'Ubuntu 22.04'" in text
+    assert "expected prefix 'Ubuntu 24.04', got 'Ubuntu 22.04'" in text
 
 
 def test_the_agent_is_shown_the_retries_the_run_already_made(owner_a):
@@ -1079,6 +1079,17 @@ def test_a_question_is_refused_where_there_is_no_knowledge_base(owner_a):
     assert reasons == ["there is no knowledge base to search here"]
 
 
+def test_the_agent_gets_the_testbed_s_failures_and_lease_rules(owner_a):
+    settings = _settings()
+    adapter = _adapter(_config(settings), unschedulable_boots=1)
+    model = FakeModel([_abandon()])
+    build(model, owner_a, _start(owner_a, adapter, settings), adapter, settings)
+
+    system = model.calls[0][0]["content"]
+    assert "About this testbed, for choosing an action:\n\n# Failures\n" in system
+    assert "Chameleon runs its own version of Blazar" in system
+
+
 def test_the_knowledge_tool_is_offered_only_where_there_is_a_knowledge_base(owner_a):
     settings = _settings()
     adapter = _adapter(_config(settings), unschedulable_boots=1)
@@ -1121,11 +1132,11 @@ def test_a_second_question_reaches_the_knowledge_base(owner_a):
 def test_a_revision_names_each_check_it_adds_changes_or_drops():
     from cloud_conversations.agent.revision import _check_changes
 
-    ssh = Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq")
-    cpus = Check(id="cpus", kind="cpu_count", expected=24, comparator="gte")
+    ssh = Check(id="ssh", kind="ssh_reachable", expect={"eq": True})
+    cpus = Check(id="cpus", kind="cpu_count", expect={"gte": 24})
 
-    arch = Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq")
-    revised = [_RUBRIC[0], ssh, cpus.model_copy(update={"expected": 48}), arch]
+    arch = Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"})
+    revised = [_RUBRIC[0], ssh, cpus.model_copy(update={"expect": {"gte": 48}}), arch]
 
     changed = _check_changes([*_WRONG_RUBRIC, cpus], revised)
 

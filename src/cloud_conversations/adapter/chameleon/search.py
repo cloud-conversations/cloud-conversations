@@ -75,7 +75,7 @@ def search_nodes(
     name_for = {uid: name for name, uid in uid_for.items()}
     free: Counter[tuple[str, str]] = Counter()
     for node in nodes:
-        if node.get("availability") != "available" or is_hypervisor(node):
+        if node.get("availability") not in ("available", "reserved") or is_hypervisor(node):
             continue
         site = name_for.get(str(node.get("site_id")))
         node_type = node.get("node_type")

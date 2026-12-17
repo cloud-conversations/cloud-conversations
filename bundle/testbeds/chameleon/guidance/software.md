@@ -1,7 +1,3 @@
-Supported images run Ubuntu, except one that runs CentOS. Name system packages as the
-image's distribution names them: build-essential on Ubuntu is gcc, gcc-c++ and make on
-CentOS.
-
 For work on an NVIDIA GPU, boot the image with CUDA in its suffix. It carries the driver
 and CUDA. Ask for neither as a package. PyTorch and TensorFlow from pip bring their own
 CUDA libraries.

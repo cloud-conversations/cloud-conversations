@@ -26,7 +26,7 @@ def _ours(folder: Path) -> set[str]:
 
 @pytest.mark.parametrize(
     ("folder", "allowed"),
-    [("validator", {"validator"}), ("environment", {"environment", "validator"})],
+    [("environment", {"environment"})],
 )
 def test_a_folder_imports_only_what_it_may(folder, allowed):
     assert _ours(_SRC / folder) - allowed == set()

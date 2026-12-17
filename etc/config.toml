@@ -247,6 +247,9 @@ retired_notice = "KVM@TACC has been retired. Try the VM flavors at CHI@TACC."
 # Directory of prompts and testbed guidance.
 bundle_dir = "bundle"
 
+# A testbed-skills checkout.
+skills_dir = "vendor/testbed-skills"
+
 host = "127.0.0.1"
 port = 8000
 

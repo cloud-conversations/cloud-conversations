@@ -10,8 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
-from cloud_conversations.environment.items import NEEDS, SETUP_KEYS, line
-from cloud_conversations.validator.rubric import HOME_PATH
+from cloud_conversations.environment.items import HOME_PATH, NEEDS, SETUP_KEYS, line
 
 # Runs a command on the host: (command, timeout_s) -> (exit code, stdout).
 Run = Callable[[str, float], tuple[int, str]]

@@ -10,8 +10,8 @@ import pytest
 
 import cloud_conversations.db.store as store
 from cloud_conversations.schema.description import Requirement, Requirements
+from cloud_conversations.schema.rubric import Check
 from cloud_conversations.schema.runs import IllegalTransitionError, Plan, PlanStep, RunState
-from cloud_conversations.validator.rubric import Check
 
 
 @pytest.fixture()
@@ -24,7 +24,7 @@ def reqs() -> Requirements:
 
 @pytest.fixture()
 def rubric() -> list[Check]:
-    return [Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq")]
+    return [Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"})]
 
 
 def _run(owner, reqs, rubric) -> uuid.UUID:

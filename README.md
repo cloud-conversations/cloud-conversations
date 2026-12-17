@@ -15,12 +15,15 @@ Cloud Conversations builds experiment environments on a research testbed from a 
 ## Install
 
 ```bash
+git submodule update --init
 docker compose up -d db
 uv sync --extra dev --extra integration --extra knowledge
 uv run alembic upgrade head
 ```
 
 Set `DATABASE_URL` to use another PostgreSQL server.
+
+[testbed-skills](https://github.com/cloud-conversations/testbed-skills) is for a user's own agent, running commands with the user's Chameleon login. Here the agents only choose an action. The service's Python code checks it and runs it. The agents read Chameleon's facts and rules from the testbed-skills `references/` files, checked out at `vendor/testbed-skills`. `bundle/` is for rules specific to this service.
 
 ## Model endpoint
 

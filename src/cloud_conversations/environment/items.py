@@ -7,7 +7,12 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 
-from cloud_conversations.validator.rubric import HOME_PATH, IMAGE, NPM_NAME, PACKAGE, PIP_NAME
+PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]*")
+PIP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+NPM_NAME = re.compile(r"(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*")
+IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
+# A path under the home directory.
+HOME_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*")
 
 # In install order.
 SetupKey = Literal[

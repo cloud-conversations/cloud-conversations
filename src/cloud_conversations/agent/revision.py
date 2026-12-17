@@ -19,7 +19,7 @@ from cloud_conversations.knowledge.retrieve import KnowledgeBase
 from cloud_conversations.llm.client import Model
 from cloud_conversations.runner import sequential
 from cloud_conversations.schema.description import Requirements, reservation_kind_of
-from cloud_conversations.validator.rubric import Check
+from cloud_conversations.schema.rubric import COMPARATOR_WORDS, Check
 
 
 class Revised(NamedTuple):
@@ -198,19 +198,8 @@ def _check_changes(approved: list[Check], revised: list[Check]) -> str:
     return f"the checks ({'; '.join(changed)})" if changed else ""
 
 
-# Each comparator, as the user reads it.
-_COMPARATORS = {
-    "eq": "is",
-    "gte": "is at least",
-    "prefix": "starts with",
-    "contains": "contains",
-    "version_eq": "is version",
-    "version_gte": "is at least version",
-}
-
-
 def _said(check: Check) -> str:
-    return f"{check.fact()} {_COMPARATORS[check.comparator]} {check.expected!r}"
+    return f"{check.fact()} {COMPARATOR_WORDS[check.comparator]} {check.expected!r}"
 
 
 def _ask_approval(

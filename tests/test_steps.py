@@ -10,13 +10,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from experiment_validator import build_probe_script
 
 import cloud_conversations.db.store as store
 from cloud_conversations.adapter import user_key
 from cloud_conversations.adapter.fake import FakeAdapter, FakeInstance, default_fake_sites
-from cloud_conversations.adapter.protocol import Image
+from cloud_conversations.adapter.protocol import ExecResult, Image
 from cloud_conversations.config import Settings
+from cloud_conversations.runner.validate import measure
 from cloud_conversations.schema.description import ImageChoice, Requirement
+from cloud_conversations.schema.rubric import Check, probe_rubric
 from cloud_conversations.steps.context import StepContext, StepError
 from cloud_conversations.steps.idempotency import derive_key
 from cloud_conversations.steps.provision import (
@@ -26,12 +29,13 @@ from cloud_conversations.steps.provision import (
     reserve,
     select_image,
 )
-from cloud_conversations.validator.evaluate import ComparisonError, compare, evaluate_rubric
-from cloud_conversations.validator.probe import parse_probe_output
-from cloud_conversations.validator.rubric import Check
 from tests.conftest import BM_SITE, BOBS_KEY, FAST, KVM_SITE
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
+
+_SSH = Check(id="ssh", kind="ssh_reachable", expect={"eq": True})
+_CPUS = Check(id="cpus", kind="cpu_count", expect={"gte": 1})
+_PROBE = Settings(probe_s=5.0)
 
 
 def _ctx(run_id, owner_id, requirements, adapter, site=BM_SITE, outputs=None):
@@ -280,112 +284,60 @@ def test_idempotency_key_stable_across_processes():
     assert in_process == result.stdout.strip()
 
 
-def test_parse_probe_output_types_scalars():
-    facts = parse_probe_output(
-        "cpu_arch=x86_64\ncpu_count=48\nmem_gb=192\ndisk_gb=480\n"
-        "kernel=5.15.0\nos_release=Ubuntu 22.04\ndns_resolves=true\n"
-    )
-    assert facts["cpu_count"] == 48
-    assert facts["mem_gb"] == 192
-    assert facts["dns_resolves"] is True
-    assert facts["os_release"] == "Ubuntu 22.04"
-
-
-def test_parse_probe_output_ignores_junk():
-    facts = parse_probe_output("garbage\ncpu_count=notanumber\ncpu_arch=x86_64\n")
-    assert facts == {"cpu_arch": "x86_64"}
-
-
-@pytest.mark.parametrize(
-    ("comparator", "expected", "actual", "want"),
-    [
-        ("eq", "x86_64", "x86_64", True),
-        ("eq", "x86_64", "aarch64", False),
-        ("eq", True, True, True),
-        ("eq", 4, 4, True),
-        ("gte", 48, 24, False),
-        ("gte", 24, 24, True),
-        ("prefix", "Ubuntu 22.04", "Ubuntu 22.04.4 LTS", True),
-        ("prefix", "Ubuntu 24", "Ubuntu 22.04", False),
-        ("version_gte", "3.9", "3.10.4", True),
-        ("version_eq", "3.11", "3.11.9", True),
-        ("version_eq", "3.1", "3.11.9", False),
-    ],
-)
-def test_compare(comparator, expected, actual, want):
-    assert compare(comparator, expected, actual) is want
-
-
-def test_compare_missing_fact_never_passes():
-    assert compare("eq", "x86_64", None) is False
-    assert compare("gte", 4, None) is False
-
-
-def test_compare_rejects_a_nonsense_comparison():
-    with pytest.raises(ComparisonError):
-        compare("gte", "not-a-number", "also-not")
-
-
-def test_evaluate_rubric_fails_unverifiable_checks_rather_than_raising():
-    rubric = [
-        Check(id="a", kind="cpu_count", expected=4, comparator="gte"),
-        Check(id="b", kind="mem_gb", expected="lots", comparator="gte"),
-    ]
-    results = evaluate_rubric(rubric, {"cpu_count": 8})
-    assert {r.check_id: r.passed for r in results} == {"a": True, "b": False}
-
-
-def test_evaluate_rubric_records_what_was_seen():
-    rubric = [Check(id="a", kind="cpu_count", expected=16, comparator="gte")]
-    results = evaluate_rubric(rubric, {"cpu_count": 8})
-    assert results[0].actual == 8
-    assert results[0].expected == 16
-    assert results[0].passed is False
-
-
 def test_probe_reports_facts_from_the_booted_node_type(
     owner_a, bm_requirements, bm_rubric, fake_adapter
 ):
-    from cloud_conversations.runner.validate import probe_host
-
     run_id, ctx = _reserved(owner_a, bm_requirements, bm_rubric, fake_adapter)
     ctx.outputs.update(boot(ctx, {"step_id": "s4", "name": f"cc-{run_id}"}))
     fake_adapter.wait_instance_active(BM_SITE, ctx.outputs["instance_id"], 1.0)
     ctx.outputs.update(assign_ip(ctx, {"step_id": "s5"}))
 
-    facts = probe_host(fake_adapter, BM_SITE, ctx.outputs["host"], "cc", [], Settings(probe_s=5.0))
-    assert facts["cpu_count"] == 48  # from the FAKE@BM catalog
-    assert facts["ssh_reachable"] is True
+    results = measure(fake_adapter, BM_SITE, ctx.outputs["host"], "cc", [_SSH, _CPUS], _PROBE)
+    assert [(r.check_id, r.measured, r.passed) for r in results] == [
+        ("ssh", True, True), ("cpus", 48, True)
+    ]
 
 
 def test_probe_reports_kvm_flavor_facts(owner_a, kvm_requirements, kvm_rubric, fake_adapter):
-    from cloud_conversations.runner.validate import probe_host
-
     run_id, ctx = _reserved(owner_a, kvm_requirements, kvm_rubric, fake_adapter, KVM_SITE)
     ctx.outputs.update(boot(ctx, {"step_id": "s4", "name": f"cc-{run_id}"}))
     fake_adapter.wait_instance_active(KVM_SITE, ctx.outputs["instance_id"], 1.0)
     ctx.outputs.update(assign_ip(ctx, {"step_id": "s5"}))
 
-    facts = probe_host(fake_adapter, KVM_SITE, ctx.outputs["host"], "cc", [], Settings(probe_s=5.0))
-    assert facts["cpu_count"] == 4  # m1.large
+    results = measure(fake_adapter, KVM_SITE, ctx.outputs["host"], "cc", [_CPUS], _PROBE)
+    assert results[0].measured == 4  # m1.large
 
 
-def test_probe_on_an_unreachable_host_reports_it(fake_adapter):
-    from cloud_conversations.runner.validate import probe_host
+def test_probe_on_an_unreachable_host_fails_every_check(fake_adapter):
+    results = measure(fake_adapter, BM_SITE, "203.0.113.1", "cc", [_SSH, _CPUS], _PROBE)
+    assert [(r.measured, r.passed) for r in results] == [(False, False), (None, False)]
 
-    facts = probe_host(fake_adapter, BM_SITE, "203.0.113.1", "cc", [], Settings(probe_s=5.0))
-    assert facts == {"ssh_reachable": False}
+
+def test_a_probe_that_exits_nonzero_still_reports_its_facts(fake_adapter, monkeypatch):
+    def probed(*_a, **_k):
+        return ExecResult(stdout="cpu_count=48\n", stderr="", exit_code=1)
+
+    monkeypatch.setattr(fake_adapter, "ssh_exec", probed)
+    results = measure(fake_adapter, BM_SITE, "10.0.0.1", "cc", [_SSH, _CPUS], _PROBE)
+    assert [(r.measured, r.passed) for r in results] == [(True, True), (48, True)]
+
+
+def test_results_follow_the_rubric_and_leave_out_unchecked_facts(fake_adapter, monkeypatch):
+    def probed(*_a, **_k):
+        return ExecResult(stdout="cpu_count=48\nmem_gb=192\n", stderr="", exit_code=0)
+
+    monkeypatch.setattr(fake_adapter, "ssh_exec", probed)
+    results = measure(fake_adapter, BM_SITE, "10.0.0.1", "cc", [_CPUS, _SSH], _PROBE)
+    assert [r.check_id for r in results] == ["cpus", "ssh"]
 
 
 def test_probe_does_not_swallow_a_bug(fake_adapter, monkeypatch):
-    from cloud_conversations.runner.validate import probe_host
-
     def explode(*_a, **_k):
         raise RuntimeError("kaboom")
 
     monkeypatch.setattr(fake_adapter, "ssh_exec", explode)
     with pytest.raises(RuntimeError, match="kaboom"):
-        probe_host(fake_adapter, BM_SITE, "203.0.113.1", "cc", [], Settings(probe_s=5.0))
+        measure(fake_adapter, BM_SITE, "203.0.113.1", "cc", [], _PROBE)
 
 
 def test_boot_attaches_a_security_group_only_where_enforced(
@@ -430,9 +382,6 @@ def test_kvm_ssh_is_refused_without_a_security_group(
 
 
 def test_the_dns_check_resolves_the_site_s_own_probe_host(fake_adapter, monkeypatch):
-    from cloud_conversations.adapter.protocol import ExecResult
-    from cloud_conversations.runner.validate import probe_host
-
     site = fake_adapter.capabilities().sites[0]
     site.dns_probe_host = "resolver.internal"
     seen: list[str] = []
@@ -442,16 +391,15 @@ def test_the_dns_check_resolves_the_site_s_own_probe_host(fake_adapter, monkeypa
         return ExecResult(stdout="dns_resolves=true", stderr="", exit_code=0)
 
     monkeypatch.setattr(fake_adapter, "ssh_exec", capture)
-    facts = probe_host(fake_adapter, site.site, "10.0.0.1", "cc", [], Settings(probe_s=5.0))
+    dns = Check(id="dns", kind="dns_resolves", expect={"eq": True})
+    results = measure(fake_adapter, site.site, "10.0.0.1", "cc", [dns], _PROBE)
 
-    assert facts["dns_resolves"] is True
-    assert "getent hosts resolver.internal" in seen[0]
+    assert results[0].passed is True
+    assert "dns_host=resolver.internal\n" in seen[0]
     assert "example.com" not in seen[0]
 
 
 def test_the_fake_answers_the_probe_the_real_validator_would_send():
-    from cloud_conversations.validator.probe import build_probe_script
-
     adapter = FakeAdapter(sites=default_fake_sites(), config=FAST)
     site = adapter.capabilities().site(BM_SITE)
     assert site is not None
@@ -461,7 +409,8 @@ def test_the_fake_answers_the_probe_the_real_validator_would_send():
         node_type="compute_skylake", run_id=None,
     )
     result = adapter.ssh_exec(
-        BM_SITE, "10.0.0.9", "cc", build_probe_script(site.dns_probe_host, "venv", []),
+        BM_SITE, "10.0.0.9", "cc",
+        build_probe_script(probe_rubric([], site.dns_probe_host, "venv")),
         timeout_s=1.0,
     )
     assert result.exit_code == 0, result.stderr
@@ -552,12 +501,3 @@ def test_reserve_checks_availability_in_the_window_it_will_lease(
     out = reserve(ctx, {"step_id": "s2", "node_type": "compute_skylake",
                         "start_at": None})
     assert out["lease_id"]
-
-
-def test_contains_matches_a_substring_anywhere():
-    from cloud_conversations.validator.evaluate import compare
-
-    lspci = "NVIDIA Corporation GP100GL [Tesla P100 PCIe 16GB]"
-    assert compare("contains", "GP100GL", lspci)
-    assert not compare("prefix", "GP100GL", lspci)
-    assert not compare("contains", "MI100", lspci)

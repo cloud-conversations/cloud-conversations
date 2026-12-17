@@ -30,8 +30,8 @@ from cloud_conversations.environment.install import InstallSeconds
 from cloud_conversations.environment.repo import Fact, Package, Repository
 from cloud_conversations.environment.rules import unchecked
 from cloud_conversations.schema.description import Requirement, Requirements
+from cloud_conversations.schema.rubric import Check
 from cloud_conversations.schema.search import Candidate, Candidates, NodeQuery
-from cloud_conversations.validator.rubric import Check
 from tests.conftest import (
     BM_SITE,
     FAST,
@@ -84,9 +84,9 @@ def _answer(**over) -> ProposedDescription:
             Requirement(key="os_release", value="Ubuntu 24.04", source="default"),
         ],
         "rubric": [
-            Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-            Check(id="os", kind="os_release", expected="Ubuntu 24.04",
-                  comparator="prefix", from_requirement="os_release"),
+            Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+            Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
+                  from_requirement="os_release"),
         ],
         **over,
     })
@@ -265,8 +265,8 @@ def test_an_answer_over_the_lease_cap(catalog):
 
 def test_an_answer_whose_check_reads_an_absent_requirement(catalog):
     answer = _answer(rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="mem", kind="mem_gb", expected=64, comparator="gte",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="mem", kind="mem_gb", expect={"gte": 64},
               from_requirement="mem_gb"),
     ])
     reasons = validate_description(answer, catalog, [_found()])
@@ -275,7 +275,7 @@ def test_an_answer_whose_check_reads_an_absent_requirement(catalog):
 
 def test_an_answer_whose_rubric_never_checks_ssh(catalog):
     answer = _answer(rubric=[
-        Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq"),
+        Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"}),
     ])
     reasons = validate_description(answer, catalog, [_found()])
     assert any("ssh_reachable" in r for r in reasons)
@@ -385,15 +385,15 @@ def test_an_exact_image_name_needs_no_os_release(catalog):
     answer = _answer(items=[
         Requirement(key="node_type", value="compute_skylake", source="stated"),
         Requirement(key="image_name", value="CC-Ubuntu24.04", source="stated"),
-    ], rubric=[Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq")])
+    ], rubric=[Check(id="ssh", kind="ssh_reachable", expect={"eq": True})])
     assert validate_description(answer, catalog, [_found()]) == []
 
 
 def test_a_check_that_verifies_no_requirement_takes_no_from_requirement(catalog):
     answer = _answer(rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True},
               from_requirement="node_type"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
     ])
     reasons = validate_description(answer, catalog, [_found()])
@@ -402,7 +402,7 @@ def test_a_check_that_verifies_no_requirement_takes_no_from_requirement(catalog)
 
 def test_a_rubric_that_ignores_a_measurable_requirement_is_refused(catalog):
     answer = _answer(rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
     ])
     reasons = validate_description(answer, catalog, [_found()])
     assert any("does not verify the os_release requirement" in r for r in reasons)
@@ -410,10 +410,10 @@ def test_a_rubric_that_ignores_a_measurable_requirement_is_refused(catalog):
 
 def test_a_check_may_read_a_requirement_of_another_name(catalog):
     answer = _answer(rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="cpus", kind="cpu_count", expected=24, comparator="gte",
+        Check(id="cpus", kind="cpu_count", expect={"gte": 24},
               from_requirement="node_type"),
     ])
     assert validate_description(answer, catalog, [_found()]) == []
@@ -446,15 +446,15 @@ def _kvm_answer(flavor: str, hours: int, gpus: int = 0) -> ProposedDescription:
             Requirement(key="os_release", value="Ubuntu 24.04", source="default"),
         ],
         rubric=[
-            Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-            Check(id="os", kind="os_release", expected="Ubuntu 24.04",
-                  comparator="prefix", from_requirement="os_release"),
+            Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+            Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
+                  from_requirement="os_release"),
         ],
     )
     if gpus:
         answer.items.append(Requirement(key="gpu_count", value=gpus, source="inferred"))
-        answer.rubric.append(Check(id="gpus", kind="gpu_count", expected=gpus,
-                                   comparator="gte", from_requirement="gpu_count"))
+        answer.rubric.append(Check(id="gpus", kind="gpu_count", expect={"gte": gpus},
+                                   from_requirement="gpu_count"))
     return answer
 
 
@@ -490,8 +490,8 @@ def test_a_gpu_vm_is_capped_at_seven_days(kvm_catalog):
 def test_a_gpu_vm_records_its_gpu_by_count_not_model(kvm_catalog):
     answer = _kvm_answer("g1.h100.pci.1", 4)
     answer.items.append(Requirement(key="gpu_model", value="H100", source="stated"))
-    answer.rubric.append(Check(id="gpu", kind="gpu_model", expected="H100",
-                               comparator="contains", from_requirement="gpu_model"))
+    answer.rubric.append(Check(id="gpu", kind="gpu_model", expect={"contains": "H100"},
+                               from_requirement="gpu_model"))
 
     reasons = validate_description(
         answer, kvm_catalog, [_kvm_found("g1.h100.pci.1", 4)]
@@ -538,9 +538,9 @@ def test_an_image_the_site_does_have_is_accepted(fake_adapter):
         Requirement(key="image_name", value="CC-Ubuntu22.04", source="stated"),
         Requirement(key="os_release", value="Ubuntu 22.04", source="stated"),
     ], rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="os", kind="os_release", expected="Ubuntu 22.04",
-              comparator="prefix", from_requirement="os_release"),
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 22.04"},
+              from_requirement="os_release"),
     ])
     assert validate_description(answer, with_images, [_found()]) == []
 
@@ -583,9 +583,9 @@ def _arm_answer(**over) -> ProposedDescription:
             Requirement(key="os_release", value="Ubuntu 24.04", source="inferred"),
         ],
         "rubric": [
-            Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-            Check(id="os", kind="os_release", expected="Ubuntu 24.04",
-                  comparator="prefix", from_requirement="os_release"),
+            Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+            Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
+                  from_requirement="os_release"),
         ],
         **over,
     })
@@ -646,10 +646,10 @@ def test_a_stated_arch_must_match_the_node_type(catalog):
         Requirement(key="cpu_arch", value="aarch64", source="stated"),
         Requirement(key="os_release", value="Ubuntu 24.04", source="default"),
     ], rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="arch", kind="cpu_arch", expected="aarch64", comparator="eq",
+        Check(id="arch", kind="cpu_arch", expect={"eq": "aarch64"},
               from_requirement="cpu_arch"),
     ])
     reasons = validate_description(answer, catalog, [_found()])
@@ -662,10 +662,10 @@ def test_the_arch_the_node_type_has_is_accepted(catalog):
         Requirement(key="cpu_arch", value="x86_64", source="stated"),
         Requirement(key="os_release", value="Ubuntu 24.04", source="default"),
     ], rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq",
+        Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"},
               from_requirement="cpu_arch"),
     ])
     assert validate_description(answer, catalog, [_found()]) == []
@@ -677,10 +677,10 @@ def test_a_gpu_request_can_be_recorded_and_verified(catalog):
         Requirement(key="gpu_model", value="P100", source="stated"),
         Requirement(key="os_release", value="Ubuntu 24.04", source="default"),
     ], rubric=[
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="gpu", kind="gpu_model", expected="P100", comparator="contains",
+        Check(id="gpu", kind="gpu_model", expect={"contains": "P100"},
               from_requirement="gpu_model"),
     ])
     assert validate_description(answer, catalog, [_found()]) == []
@@ -743,10 +743,10 @@ def test_an_image_search_already_run_is_refused(fake_adapter):
 
 _PYTHON = Requirement(key="python_version", value="3.12", source="default")
 _NUMPY = Requirement(key="pip_package", value="numpy>=1.26", source="stated")
-_PYTHON_CHECK = Check(id="py", kind="python_version", expected="3.12", comparator="version_eq",
+_PYTHON_CHECK = Check(id="py", kind="python_version", expect={"version_eq": "3.12"},
                       from_requirement="python_version")
-_NUMPY_CHECK = Check(id="np", kind="pip_package", target="numpy", expected="1.26",
-                     comparator="version_gte", from_requirement="pip_package")
+_NUMPY_CHECK = Check(id="np", kind="pip_package", target="numpy", expect={"version_gte": "1.26"},
+                     from_requirement="pip_package")
 
 
 def _with_software(items: list[Requirement], checks: list[Check]) -> ProposedDescription:
@@ -799,17 +799,49 @@ def test_a_rubric_with_less_room_than_software_asks_for_the_checks_that_matter_m
     ]
 
 
+@pytest.mark.parametrize(
+    "check",
+    [
+        {"id": "c", "kind": "command", "run": "cat /etc/shadow", "expect": {"exit": 0}},
+        {"id": "e", "kind": "env_var", "target": "HF_TOKEN", "expect": {"contains": "hf_"}},
+    ],
+)
+def test_a_check_that_runs_a_command_or_reads_the_environment_is_refused(check):
+    with pytest.raises(ValidationError, match=f"'{check['kind']}' is not a check kind"):
+        Check.model_validate(check)
+
+
+def test_a_path_check_stays_under_the_home_directory():
+    with pytest.raises(ValidationError, match="set the path check's path to a file or folder"):
+        Check.model_validate(
+            {"id": "p", "kind": "path", "path": "/etc/shadow", "expect": {"kind": "file"}}
+        )
+
+
+def test_two_checks_with_one_id_are_refused(catalog):
+    jq = Requirement(key="system_package", value="jq", source="stated")
+    git = Requirement(key="system_package", value="git", source="stated")
+    checks = [
+        Check(id="pkg", kind="package_installed", target=name, expect={"eq": True},
+              from_requirement="system_package")
+        for name in ("jq", "git")
+    ]
+    assert validate_description(_with_software([jq, git], checks), catalog, [_found()]) == [
+        "two rubric checks have the id 'pkg'; rename one"
+    ]
+
+
 def test_a_check_of_a_kind_that_does_not_exist_names_the_kind():
     with pytest.raises(ValidationError) as raised:
         Check.model_validate(
-            {"id": "image", "kind": "image_name", "expected": "CC-Ubuntu22.04", "comparator": "eq"}
+            {"id": "image", "kind": "image_name", "expect": {"eq": "CC-Ubuntu22.04"}}
         )
     assert raised.value.errors()[0]["msg"] == (
         "Value error, 'image_name' is not a check kind; remove this check, or set its kind to "
-        "one of cpu_arch, cpu_count, mem_gb, disk_gb, os_release, kernel, dns_resolves, "
-        "ssh_reachable, gpu_model, gpu_count, package_installed, python_version, pip_package, "
+        "one of ssh_reachable, dns_resolves, cpu_arch, cpu_count, mem_gb, disk_gb, os_release, "
+        "kernel, gpu_model, gpu_count, package_installed, python_version, pip_package, "
         "node_version, npm_package, docker_running, docker_gpu, container_running, "
-        "port_listening, git_head"
+        "port_listening, git_head, path, nvidia_smi, rocm_smi"
     )
 
 
@@ -834,7 +866,7 @@ def test_a_repository_check_expects_the_repository_s_ref(catalog):
         key="repository", source="stated",
         value={"url": "https://github.com/octocat/Hello-World", "ref": "7fd1a60", "path": "hw"},
     )
-    head = Check(id="hw", kind="git_head", target="hw", expected="main", comparator="prefix",
+    head = Check(id="hw", kind="git_head", path="hw", expect={"prefix": "main"},
                  from_requirement="repository")
     proposed = _with_software([repository], [head])
     assert validate_description(proposed, catalog, [_found()]) == [
@@ -848,10 +880,10 @@ def test_a_container_with_gpu_access_needs_docker_with_gpu_access(catalog):
         key="container", value={"image": "pytorch/pytorch", "gpu": True}, source="stated"
     )
     checks = [
-        Check(id="d", kind="docker_running", expected=True, comparator="eq",
+        Check(id="d", kind="docker_running", expect={"eq": True},
               from_requirement="docker"),
-        Check(id="c", kind="container_running", target="pytorch/pytorch", expected=True,
-              comparator="eq", from_requirement="container"),
+        Check(id="c", kind="container_running", target="pytorch/pytorch", expect={"eq": True},
+              from_requirement="container"),
     ]
     proposed = _with_software([docker, container], checks)
     assert validate_description(proposed, catalog, [_found()]) == [
@@ -1031,8 +1063,8 @@ def test_a_package_from_a_host_that_cannot_be_read_is_not_held_to_a_read():
 
 def test_python_s_own_packages_are_asked_for_with_python_version(catalog):
     pip = Requirement(key="system_package", value="python3-pip", source="inferred")
-    check = Check(id="p", kind="package_installed", target="python3-pip", expected=True,
-                  comparator="eq", from_requirement="system_package")
+    check = Check(id="p", kind="package_installed", target="python3-pip", expect={"eq": True},
+                  from_requirement="system_package")
     proposed = _with_software([pip], [check])
     assert validate_description(proposed, catalog, [_found()]) == [
         "ask for python3-pip with a python_version requirement, not a system_package"
@@ -1041,15 +1073,15 @@ def test_python_s_own_packages_are_asked_for_with_python_version(catalog):
 
 def test_python_s_build_headers_are_a_system_package(catalog):
     headers = Requirement(key="system_package", value="python3-dev", source="inferred")
-    check = Check(id="h", kind="package_installed", target="python3-dev", expected=True,
-                  comparator="eq", from_requirement="system_package")
+    check = Check(id="h", kind="package_installed", target="python3-dev", expect={"eq": True},
+                  from_requirement="system_package")
     assert validate_description(_with_software([headers], [check]), catalog, [_found()]) == []
 
 
 def _devstack(note: str) -> ProposedDescription:
     package = Requirement(key="system_package", value="devstack", source="stated")
-    check = Check(id="d", kind="package_installed", target="devstack", expected=True,
-                  comparator="eq", from_requirement="system_package")
+    check = Check(id="d", kind="package_installed", target="devstack", expect={"eq": True},
+                  from_requirement="system_package")
     proposed = _with_software([package], [check])
     return proposed.model_copy(update={"unsupported": [note]})
 

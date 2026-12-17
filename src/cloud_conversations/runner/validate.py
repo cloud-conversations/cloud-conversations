@@ -5,43 +5,52 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from experiment_validator import build_probe_script, evaluate, parse_probe_output
+
 import cloud_conversations.db.store as store
 from cloud_conversations.adapter.errors import AdapterError
-from cloud_conversations.adapter.protocol import ExecResult
 from cloud_conversations.config import DEFAULT_DNS_PROBE_HOST, Settings
+from cloud_conversations.schema.rubric import Check, CheckResult, probe_rubric
 from cloud_conversations.schema.runs import Connection
-from cloud_conversations.validator.evaluate import evaluate_rubric
-from cloud_conversations.validator.probe import build_probe_script, parse_probe_output
-from cloud_conversations.validator.rubric import Check, CheckResult
 
 
-def probe_host(
+def measure(
     adapter: Any,
     site: str,
     host: str,
     user: str,
     rubric: list[Check],
     settings: Settings,
-) -> dict[str, Any]:
-    """Return a facts dict for one host, always including ssh_reachable.
+) -> list[CheckResult]:
+    """Probe one host and evaluate each check, in rubric order.
 
-    An adapter error returns {"ssh_reachable": False}.
+    An adapter error fails every check.
     """
     descriptor = adapter.capabilities().site(site)
     dns_host = descriptor.dns_probe_host if descriptor else DEFAULT_DNS_PROBE_HOST
+    probed = probe_rubric(rubric, dns_host, settings.venv_dir)
     try:
-        script = build_probe_script(dns_host, settings.venv_dir, rubric)
-        result: ExecResult = adapter.ssh_exec(
-            site, host, user, script, timeout_s=settings.probe_s
+        result = adapter.ssh_exec(
+            site, host, user, build_probe_script(probed), timeout_s=settings.probe_s
         )
     except AdapterError:
-        return {"ssh_reachable": False}
-    if result.exit_code != 0:
-        return {"ssh_reachable": False}
+        facts, reachable = {}, False
+    else:
+        facts, reachable = parse_probe_output(result.stdout), True
 
-    facts = parse_probe_output(result.stdout)
-    facts["ssh_reachable"] = True
-    return facts
+    by_id = {r.check.id: r for r in evaluate(probed, facts, ssh_reachable=reachable)}
+    return [
+        CheckResult(
+            check_id=check.id,
+            kind=check.kind,
+            target=check.target,
+            path=check.path,
+            expect=check.expect,
+            measured=by_id[check.id].measured,
+            passed=by_id[check.id].passed is True,
+        )
+        for check in rubric
+    ]
 
 
 def validate_run(
@@ -54,23 +63,10 @@ def validate_run(
     settings: Settings,
 ) -> list[CheckResult]:
     """Probe the host and record the rubric's results."""
-    facts = probe_host(adapter, site, connection.host, connection.user, rubric, settings)
-    results = evaluate_rubric(rubric, facts)
+    results = measure(adapter, site, connection.host, connection.user, rubric, settings)
 
     for r in results:
-        store.append_event(
-            run_id,
-            "validator",
-            "check_observed",
-            {
-                "check_id": r.check_id,
-                "kind": r.kind,
-                "target": r.target,
-                "expected": r.expected,
-                "actual": r.actual,
-                "passed": r.passed,
-            },
-        )
+        store.append_event(run_id, "validator", "check_observed", r.model_dump())
 
     failed = [r.check_id for r in results if not r.passed]
     store.update_run(owner_id, run_id, results=results)

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Check, CheckResult, Requirement } from "../api/types";
-import { SOFTWARE_GROUPS, checksFor, itemText, shown } from "../software";
+import { SOFTWARE_GROUPS, checksFor, expectation, itemText, shown, subject } from "../software";
 
 /** Items that name a group rather than sit in it. */
 const HEADS = new Set(["python_version", "node_version", "docker"]);
@@ -68,8 +68,8 @@ export function SoftwareRequirements({ items, rubric }: { items: Requirement[]; 
                   <span className="ml-2 text-xs text-grey">{item.source}</span>
                   {checksFor(item, rubric).map((check) => (
                     <div key={check.id} className="font-mono text-xs text-grey">
-                      {check.kind} {check.target && `${check.target} `}{check.comparator}{" "}
-                      {shown(check.expected)}
+                      {check.kind} {subject(check) && `${subject(check)} `}{expectation(check).comparator}{" "}
+                      {shown(expectation(check).value)}
                     </div>
                   ))}
                 </li>
@@ -107,10 +107,10 @@ export function SoftwareResults({ results }: { results: CheckResult[] }) {
                     {result.passed ? "PASS" : "FAIL"}
                   </span>
                   <span className="text-grey">
-                    {result.kind} {result.target}
+                    {result.kind} {subject(result)}
                   </span>
                   <span className="font-mono text-xs">
-                    wanted {String(result.expected)}, got {String(result.actual)}
+                    wanted {String(expectation(result).value)}, got {String(result.measured)}
                   </span>
                 </li>
               ))}

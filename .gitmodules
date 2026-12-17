@@ -1,0 +1,3 @@
+[submodule "vendor/testbed-skills"]
+	path = vendor/testbed-skills
+	url = https://github.com/cloud-conversations/testbed-skills.git

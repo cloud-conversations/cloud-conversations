@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cloud_conversations.adapter.errors import AdapterError
 from cloud_conversations.config import Settings
 from cloud_conversations.db.store import Description, Event, Resource, Run
 from cloud_conversations.environment.install import poll_command, progress
-from cloud_conversations.runner.validate import probe_host
+from cloud_conversations.runner.validate import measure
+from cloud_conversations.schema.rubric import CheckResult, fact_name
 from cloud_conversations.steps.provision import install_unit
-from cloud_conversations.validator.evaluate import evaluate_rubric
-from cloud_conversations.validator.rubric import CheckResult, fact_name
 
 if TYPE_CHECKING:
     from cloud_conversations.adapter.protocol import TestbedAdapter
@@ -115,7 +114,7 @@ def _approved(desc: Description) -> list[str]:
     lines += [f"  {i.key:<12} {i.value!r:<24} {i.source}" for i in req.items]
     lines.append("rubric:")
     lines += [
-        f"  {c.id:<6} {c.fact():<14} {c.comparator:<6} {c.expected!r}" for c in desc.rubric
+        f"  {c.id:<6} {c.fact():<14} {_expect(c.expect)}" for c in desc.rubric
     ]
     return [*lines, ""]
 
@@ -242,16 +241,19 @@ def _validate(
     """Measure the host against the rubric."""
     if run.connection is None:
         return "this run reached no host, so there is nothing to measure"
-    facts = probe_host(
+    results = measure(
         adapter, site, run.connection.host, run.connection.user, desc.rubric, settings
     )
-    return "\n".join(_check_line(r) for r in evaluate_rubric(desc.rubric, facts))
+    return "\n".join(_check_line(r) for r in results)
 
 
 def _check_line(result: CheckResult) -> str:
     mark = "PASS" if result.passed else "FAIL"
     return (
-        f"{mark} {result.check_id:<6} {fact_name(result.kind, result.target):<14} "
-        f"expected {result.expected!r}, got {result.actual!r}"
+        f"{mark} {result.check_id:<6} {fact_name(result.kind, result.target or result.path):<14} "
+        f"expected {_expect(result.expect)}, got {result.measured!r}"
     )
 
+
+def _expect(expect: dict[str, Any]) -> str:
+    return ", ".join(f"{comparator} {value!r}" for comparator, value in expect.items())

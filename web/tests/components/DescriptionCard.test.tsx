@@ -18,7 +18,12 @@ const VERSION: Version = {
       { key: "os_release", value: "Ubuntu 24.04", source: "inferred" },
     ],
   },
-  rubric: [{ id: "ssh", kind: "ssh_reachable", expected: true, comparator: "eq" }],
+  rubric: [
+    {
+      id: "ssh", stage: "env_setup", description: "ssh_reachable is true", kind: "ssh_reachable",
+      expect: { eq: true },
+    },
+  ],
   unsupported: ["two nodes at once"],
   open_questions: ["assumed Ubuntu 24.04"],
 };
@@ -70,8 +75,9 @@ describe("a description card", () => {
         rubric: [
           ...VERSION.rubric,
           {
-            id: "np", kind: "pip_package", target: "numpy", expected: "1",
-            comparator: "version_gte", from_requirement: "pip_package",
+            id: "np", stage: "env_setup", description: "numpy is installed",
+            kind: "pip_package", target: "numpy", expect: { version_gte: "1" },
+            from_requirement: "pip_package",
           },
         ],
       },

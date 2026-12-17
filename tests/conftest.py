@@ -30,7 +30,7 @@ from cloud_conversations.config import CONFIG_FILE_ENV, Adapter, Config, KindFac
 from cloud_conversations.knowledge import retrieve
 from cloud_conversations.schema.description import Requirement, Requirements
 from cloud_conversations.schema.images import ImageRules
-from cloud_conversations.validator.rubric import Check
+from cloud_conversations.schema.rubric import Check
 
 TEST_DB_URL: str = os.environ.get(
     "CC_TEST_DATABASE_URL",
@@ -163,6 +163,7 @@ FAKE_SETTINGS = {"ssh_user": "cc", "image_name": "CC-Ubuntu24.04", "os_release":
 _TEST_CONFIG = "[defaults]\n" + "".join(f'{k} = "{v}"\n' for k, v in FAKE_SETTINGS.items()) + f"""
 [service]
 bundle_dir = "{_REPO_ROOT / "bundle"}"
+skills_dir = "{_REPO_ROOT / "vendor" / "testbed-skills"}"
 local_users_testbed = "chameleon"
 
 [adapters.chameleon]
@@ -559,30 +560,30 @@ def kvm_requirements() -> Requirements:
 def bm_rubric() -> list[Check]:
     """A rubric the FAKE@BM catalog satisfies."""
     return [
-        Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq",
+        Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"},
               from_requirement="node_type"),
-        Check(id="cpus", kind="cpu_count", expected=24, comparator="gte",
+        Check(id="cpus", kind="cpu_count", expect={"gte": 24},
               from_requirement="node_type"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
     ]
 
 
 @pytest.fixture()
 def kvm_rubric() -> list[Check]:
     return [
-        Check(id="cpus", kind="cpu_count", expected=4, comparator="gte",
+        Check(id="cpus", kind="cpu_count", expect={"gte": 4},
               from_requirement="flavor"),
-        Check(id="os", kind="os_release", expected="Ubuntu 24.04", comparator="prefix",
+        Check(id="os", kind="os_release", expect={"prefix": "Ubuntu 24.04"},
               from_requirement="os_release"),
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
     ]
 
 
 @pytest.fixture()
 def guidance(tmp_path, monkeypatch):
-    """Use a copy of the committed bundle whose Chameleon guidance is `stages`."""
+    """Use a copy of the committed bundle whose Chameleon guidance is `stages`, and no skills."""
     import shutil
 
     from cloud_conversations import bundle
@@ -595,7 +596,7 @@ def guidance(tmp_path, monkeypatch):
             path = root / "testbeds" / "chameleon" / "guidance" / f"{stage}.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
-        copied = bundle.Bundle(root, {"chameleon": "Chameleon"})
+        copied = bundle.Bundle(root, tmp_path / "skills", {"chameleon": "Chameleon"})
         monkeypatch.setattr(bundle, "default", lambda: copied)
 
     return _use

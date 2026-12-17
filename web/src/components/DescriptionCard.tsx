@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Source, Version } from "../api/types";
-import { isSoftware, isSoftwareCheck, shown } from "../software";
+import { expectation, isSoftware, isSoftwareCheck, shown, subject } from "../software";
 import { stamp } from "../time";
 import { SoftwareRequirements } from "./Software";
 import { UserSteps } from "./UserSteps";
@@ -154,8 +154,8 @@ export function VersionDetails({
         <ul className="text-sm space-y-0.5">
           {hardwareChecks.map((check) => (
             <li key={check.id} className="font-mono text-xs">
-              {check.kind} {check.target && `${check.target} `}{check.comparator}{" "}
-              {shown(check.expected)}
+              {check.kind} {subject(check) && `${subject(check)} `}{expectation(check).comparator}{" "}
+              {shown(expectation(check).value)}
             </li>
           ))}
           {softwareChecks > 0 && (

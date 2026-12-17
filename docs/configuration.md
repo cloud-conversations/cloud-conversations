@@ -80,6 +80,25 @@ Prompts and testbed guidance are in `bundle/`. Set `bundle_dir` under `[service]
 | `testbeds/<testbed>/about.md` | one line that names and describes the testbed |
 | `testbeds/<testbed>/guidance/hardware.md`, `image.md`, `software.md` | rules the describe agent gets for that stage |
 
+The agents also get the testbed's reference files from [testbed-skills](https://github.com/cloud-conversations/testbed-skills), checked out at `vendor/testbed-skills`. Set `skills_dir` under `[service]` to use another checkout.
+
+| Reference file | Agent |
+|---|---|
+| `requirements.md`, `choosing-hardware.md`, `hardware.md` | describe, after `guidance/hardware.md` |
+| `images.md` | describe, after `guidance/image.md` |
+| `software.md` | describe, after `guidance/software.md` |
+| `failures.md`, `leases.md` | build |
+
+To update testbed-skills, check out another commit and commit the new pointer:
+
+```bash
+git -C vendor/testbed-skills fetch
+```
+
+```bash
+git -C vendor/testbed-skills checkout <commit>
+```
+
 ## Model
 
 Precedence, highest first:

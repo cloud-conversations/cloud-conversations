@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Sequence
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from cloud_conversations.environment.items import (
@@ -17,10 +17,20 @@ from cloud_conversations.environment.items import (
     target,
 )
 from cloud_conversations.environment.repo import Repository
-from cloud_conversations.validator.rubric import Check
 
 # A requirement's key and value.
 Item = tuple[str, Any]
+
+
+class Check(Protocol):
+    id: str
+    kind: str
+    target: str | None
+    path: str | None
+    from_requirement: str | None
+
+    @property
+    def expected(self) -> Any: ...
 
 # The files that make a repository installable by each installer.
 _MANIFESTS = {
@@ -53,7 +63,7 @@ def setup_problems(items: Sequence[Item], checks: Sequence[Check]) -> list[str]:
                 f"{check.from_requirement!r}, which is not a requirement here"
             )
 
-    checked = {(c.kind, c.target): c for c in checks}
+    checked = {(c.kind, c.target or c.path): c for c in checks}
     for key, value in software:
         if key == "repository":
             head = checked.get(("git_head", value["path"]))
@@ -86,7 +96,7 @@ def unchecked(items: Sequence[Item], checks: Sequence[Check], max_checks: int) -
             f"the rubric has {len(checks)} checks; keep the {max_checks} checks that matter most "
             "to the request, drop the other checks, and keep every requirement"
         ]
-    checked = {(c.kind, c.target) for c in checks}
+    checked = {(c.kind, c.target or c.path) for c in checks}
     missing = [
         (key, value, kind, target)
         for key, value in items
@@ -104,7 +114,8 @@ def unchecked(items: Sequence[Item], checks: Sequence[Check], max_checks: int) -
         ]
     return [
         f"the rubric does not check the {key} requirement {_shown(value)}; "
-        f"add a {kind} check" + (f" with target {target}" if target else "")
+        f"add a {kind} check"
+        + (f" with {'path' if kind == 'git_head' else 'target'} {target}" if target else "")
         for key, value, kind, target in missing
     ]
 

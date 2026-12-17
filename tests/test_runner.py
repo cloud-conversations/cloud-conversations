@@ -196,11 +196,11 @@ def test_requirement_nothing_can_act_on_is_rejected(owner_a, bm_requirements, bm
 
 def test_requirement_bound_to_a_check_is_accepted(owner_a, bm_requirements, bm_rubric):
     from cloud_conversations.schema.description import Requirement
-    from cloud_conversations.validator.rubric import Check
+    from cloud_conversations.schema.rubric import Check
 
     bm_requirements.items.append(Requirement(key="mem_gb", value=64, source="stated"))
     bm_rubric.append(
-        Check(id="mem", kind="mem_gb", expected=64, comparator="gte", from_requirement="mem_gb")
+        Check(id="mem", kind="mem_gb", expect={"gte": 64}, from_requirement="mem_gb")
     )
     adapter = FakeAdapter(sites=default_fake_sites(), config=FAST)
     run_id = _provision(owner_a, bm_requirements, bm_rubric, adapter)
@@ -332,13 +332,15 @@ def test_failed_teardown_does_not_strand_the_run(owner_a, bm_requirements, bm_ru
 def test_a_host_unreachable_at_validation_still_records_a_result_set(
     owner_a, bm_requirements, bm_rubric
 ):
+    from experiment_validator import build_probe_script
+
     from cloud_conversations.adapter.errors import TransientError
     from cloud_conversations.config import DEFAULT_DNS_PROBE_HOST
-    from cloud_conversations.validator.probe import build_probe_script
+    from cloud_conversations.schema.rubric import probe_rubric
 
     adapter = FakeAdapter(sites=default_fake_sites(), config=FAST)
     real_ssh = adapter.ssh_exec
-    marker = build_probe_script(DEFAULT_DNS_PROBE_HOST, "venv", []).splitlines()[0]
+    marker = build_probe_script(probe_rubric([], DEFAULT_DNS_PROBE_HOST, "venv")).splitlines()[0]
 
     def flaky_ssh(site, host, user, command, timeout_s):
         if command.strip().startswith(marker):
@@ -354,7 +356,7 @@ def test_a_host_unreachable_at_validation_still_records_a_result_set(
     assert run.results is not None, "the rubric must still have been evaluated"
     assert len(run.results) == len(bm_rubric)
     assert not any(r.passed for r in run.results)
-    assert next(r.actual for r in run.results if r.kind == "ssh_reachable") is False
+    assert next(r.measured for r in run.results if r.kind == "ssh_reachable") is False
 
     kinds = _kinds(owner_a, run_id)
     assert kinds.count("check_observed") == len(bm_rubric)
