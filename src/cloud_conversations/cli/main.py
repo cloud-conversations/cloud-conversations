@@ -58,9 +58,9 @@ from cloud_conversations.schema.description import (
     reservation_kind_of,
 )
 from cloud_conversations.schema.knowledge import Document, Knowledge, SourceState
+from cloud_conversations.schema.rubric import SOFTWARE_KINDS, Check
 from cloud_conversations.schema.runs import IllegalTransitionError, RunState
 from cloud_conversations.schema.service import QUEUES
-from cloud_conversations.validator.rubric import SOFTWARE_KINDS, Check
 
 log = logging.getLogger(__name__)
 
@@ -109,23 +109,23 @@ _SOFTWARE = [
     Requirement(key="container", value={"image": "nginx:1.27", "ports": [80]}, source="stated"),
 ]
 _SOFTWARE_CHECKS = [
-    Check(id="jq", kind="package_installed", target="jq", expected=True, comparator="eq",
+    Check(id="jq", kind="package_installed", target="jq", expect={"eq": True},
           from_requirement="system_package"),
-    Check(id="repo", kind="git_head", target="Hello-World", expected="7fd1a60",
-          comparator="prefix", from_requirement="repository"),
-    Check(id="python", kind="python_version", expected="3.12", comparator="version_eq",
+    Check(id="repo", kind="git_head", path="Hello-World", expect={"prefix": "7fd1a60"},
+          from_requirement="repository"),
+    Check(id="python", kind="python_version", expect={"version_eq": "3.12"},
           from_requirement="python_version"),
-    Check(id="numpy", kind="pip_package", target="numpy", expected="1",
-          comparator="version_gte", from_requirement="pip_package"),
-    Check(id="node", kind="node_version", expected="22", comparator="version_eq",
+    Check(id="numpy", kind="pip_package", target="numpy", expect={"version_gte": "1"},
+          from_requirement="pip_package"),
+    Check(id="node", kind="node_version", expect={"version_eq": "22"},
           from_requirement="node_version"),
-    Check(id="cowsay", kind="npm_package", target="cowsay", expected="1",
-          comparator="version_gte", from_requirement="npm_package"),
-    Check(id="docker", kind="docker_running", expected=True, comparator="eq",
+    Check(id="cowsay", kind="npm_package", target="cowsay", expect={"version_gte": "1"},
+          from_requirement="npm_package"),
+    Check(id="docker", kind="docker_running", expect={"eq": True},
           from_requirement="docker"),
-    Check(id="nginx", kind="container_running", target="nginx:1.27", expected=True,
-          comparator="eq", from_requirement="container"),
-    Check(id="port", kind="port_listening", target="80", expected=True, comparator="eq",
+    Check(id="nginx", kind="container_running", target="nginx:1.27", expect={"eq": True},
+          from_requirement="container"),
+    Check(id="port", kind="port_listening", target="80", expect={"eq": True},
           from_requirement="container"),
 ]
 
@@ -135,10 +135,10 @@ def _fixture(name: str, settings: Settings) -> tuple[Requirements, list[Check]]:
     release = Requirement(key="os_release", value=settings.os_release, source="default")
     count = Requirement(key="count", value=1, source="default")
     os_check = Check(
-        id="os", kind="os_release", expected=settings.os_release,
-        comparator="prefix", from_requirement="os_release",
+        id="os", kind="os_release", expect={"prefix": settings.os_release},
+        from_requirement="os_release",
     )
-    ssh_check = Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq")
+    ssh_check = Check(id="ssh", kind="ssh_reachable", expect={"eq": True})
 
     if name == "software":
         requirements, rubric = _fixture("baremetal", settings)
@@ -155,9 +155,9 @@ def _fixture(name: str, settings: Settings) -> tuple[Requirements, list[Check]]:
                 ],
             ),
             [
-                Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq",
+                Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"},
                       from_requirement="node_type"),
-                Check(id="cpus", kind="cpu_count", expected=24, comparator="gte",
+                Check(id="cpus", kind="cpu_count", expect={"gte": 24},
                       from_requirement="node_type"),
                 os_check, ssh_check,
             ],
@@ -172,7 +172,7 @@ def _fixture(name: str, settings: Settings) -> tuple[Requirements, list[Check]]:
             ],
         ),
         [
-            Check(id="cpus", kind="cpu_count", expected=4, comparator="gte",
+            Check(id="cpus", kind="cpu_count", expect={"gte": 4},
                   from_requirement="flavor"),
             os_check, ssh_check,
         ],
@@ -249,7 +249,7 @@ def _print_summary(owner: str, run_id: uuid.UUID) -> store.Run:
     if run.results:
         for chk in run.results:
             mark = "PASS" if chk.passed else "FAIL"
-            print(f"check   [{mark}] {chk.check_id}: expected {chk.expected!r}, got {chk.actual!r}")
+            print(f"check   [{mark}] {chk.check_id}: expect {chk.expect!r}, got {chk.measured!r}")
     if run.failure:
         f = run.failure
         where = f" at {f.step_id}/{f.action}" if f.step_id else ""
@@ -755,15 +755,15 @@ def _for_configured_site(
     )
     rubric = [
         *(c for c in fixture_rubric if c.kind in SOFTWARE_KINDS),
-        Check(id="arch", kind="cpu_arch", expected="x86_64", comparator="eq"),
-        Check(id="os", kind="os_release", expected=os_release, comparator="prefix",
+        Check(id="arch", kind="cpu_arch", expect={"eq": "x86_64"}),
+        Check(id="os", kind="os_release", expect={"prefix": os_release},
               from_requirement="os_release"),
-        Check(id="dns", kind="dns_resolves", expected=True, comparator="eq"),
-        Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq"),
+        Check(id="dns", kind="dns_resolves", expect={"eq": True}),
+        Check(id="ssh", kind="ssh_reachable", expect={"eq": True}),
     ]
     if args.min_cpus is not None:
         rubric.append(
-            Check(id="cpus", kind="cpu_count", expected=args.min_cpus, comparator="gte")
+            Check(id="cpus", kind="cpu_count", expect={"gte": args.min_cpus})
         )
     return requirements, rubric
 
@@ -811,13 +811,13 @@ def _patch_fixture(
 
     checks = [c.model_copy(deep=True) for c in rubric]
     if args.min_cpus is not None:
-        cpus = next((c for c in checks if c.kind == "cpu_count"), None)
-        if cpus is not None:
-            cpus.expected = args.min_cpus
+        at = next((n for n, c in enumerate(checks) if c.kind == "cpu_count"), None)
+        if at is not None:
+            fields = checks[at].model_dump(exclude={"description"})
+            fields["expect"] = {checks[at].comparator: args.min_cpus}
+            checks[at] = Check.model_validate(fields)
         else:
-            checks.append(
-                Check(id="cpus", kind="cpu_count", expected=args.min_cpus, comparator="gte")
-            )
+            checks.append(Check(id="cpus", kind="cpu_count", expect={"gte": args.min_cpus}))
 
     return Requirements.model_validate(patched.model_dump()), checks
 

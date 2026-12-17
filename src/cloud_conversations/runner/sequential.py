@@ -450,7 +450,7 @@ def _validate_and_settle(
     if failed:
         unreachable = any(
             r.kind == "ssh_reachable" and not r.passed for r in results
-        ) or all(r.actual is None for r in results if r.kind != "ssh_reachable")
+        ) or all(r.measured is None for r in results if r.kind != "ssh_reachable")
         kind = "step" if unreachable else "description"
         _fail(
             owner_id,

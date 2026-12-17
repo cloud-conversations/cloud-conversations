@@ -17,7 +17,7 @@ from cloud_conversations.agent.describe import propose
 from cloud_conversations.config import Adapter, Config, Settings
 from cloud_conversations.db.store import Description
 from cloud_conversations.schema.description import Requirement, Requirements
-from cloud_conversations.validator.rubric import Check
+from cloud_conversations.schema.rubric import Check
 from tests.conftest import BARE_METAL, COMMIT, KINDS, PUBLISHED_CONFIG, REPOSITORY, VMS
 from tests.fakes import (
     FOUR_ROUNDS,
@@ -257,10 +257,9 @@ def test_a_kvm_search_uses_the_flavor_endpoint():
             {"key": "flavor", "value": "m1.large", "source": "stated"},
             {"key": "os_release", "value": "Ubuntu 24.04", "source": "default"},
         ],
-        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                    "comparator": "eq"},
-                   {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
-                    "comparator": "prefix", "from_requirement": "os_release"}],
+        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}},
+                   {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 24.04"},
+                    "from_requirement": "os_release"}],
     }})
     kvm_search = json.dumps({"action": "search", "query": {
         "reserve_by": "flavor",
@@ -308,7 +307,7 @@ def _prior_version() -> Description:
                                   items=[Requirement(key="node_type",
                                                      value="compute_skylake",
                                                      source="stated")]),
-        rubric=[Check(id="ssh", kind="ssh_reachable", expected=True, comparator="eq")],
+        rubric=[Check(id="ssh", kind="ssh_reachable", expect={"eq": True})],
         unsupported=[], open_questions=[], created_at=datetime.now(timezone.utc),
     )
 
@@ -603,8 +602,8 @@ def test_every_problem_with_an_answer_comes_back_in_one_round(monkeypatch):
         items=[*base["items"], {"key": "pip_package", "value": "nosuch", "source": "stated"}],
         rubric=[
             *base["rubric"],
-            {"id": "pkg", "kind": "pip_package", "target": "nosuch", "expected": "0",
-             "comparator": "version_gte", "from_requirement": "pip_package"},
+            {"id": "pkg", "kind": "pip_package", "target": "nosuch", "expect": {"version_gte": "0"},
+             "from_requirement": "pip_package"},
         ],
     )
 

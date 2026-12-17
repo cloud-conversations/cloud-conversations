@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from cloud_conversations.schema.description import Requirements
+from cloud_conversations.schema.rubric import Check, CheckResult
 from cloud_conversations.schema.runs import Connection, Failure, RunState
-from cloud_conversations.validator.rubric import Check, CheckResult
 
 MAX_MESSAGE_CHARS = 4000
 MAX_PUBLIC_KEY_CHARS = 8000

@@ -3,7 +3,7 @@ import type { Event, Run } from "../api/types";
 import { isTerminal } from "../api/types";
 import { useAddSshKeys, useRun, useRunEvents, useTeardown } from "../hooks/useRun";
 import { askToRelease, named, noun, verb } from "../resources";
-import { isSoftwareCheck } from "../software";
+import { expectation, isSoftwareCheck, subject } from "../software";
 import { Failed } from "./Failed";
 import { SoftwareResults } from "./Software";
 import { UserSteps } from "./UserSteps";
@@ -134,10 +134,10 @@ export function RunCard({
                   </span>
                 </td>
                 <th scope="row" className="text-left font-normal text-grey py-1">
-                  {result.kind} {result.target}
+                  {result.kind} {subject(result)}
                 </th>
                 <td className="px-4 py-1 font-mono text-xs">
-                  wanted {String(result.expected)}, got {String(result.actual)}
+                  wanted {String(expectation(result).value)}, got {String(result.measured)}
                 </td>
               </tr>
             ))}

@@ -84,17 +84,20 @@ To answer, reply with a description:
                 "rationale": "why"},
                {"key": "cpu_arch", "value": "x86_64", "source": "stated"},
                {"key": "os_release", "value": "Ubuntu 24.04", "source": "stated"}],
-     "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": true,
-                 "comparator": "eq", "from_requirement": null},
-                {"id": "arch", "kind": "cpu_arch", "expected": "x86_64",
-                 "comparator": "eq", "from_requirement": "cpu_arch"},
-                {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
-                 "comparator": "prefix", "from_requirement": "os_release"}],
+     "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": true},
+                 "from_requirement": null},
+                {"id": "arch", "kind": "cpu_arch", "expect": {"eq": "x86_64"},
+                 "from_requirement": "cpu_arch"},
+                {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 24.04"},
+                 "from_requirement": "os_release"}],
      "unsupported": ["anything asked for that this build does not provide"],
      "open_questions": ["anything you had to guess"]}}
 
 Rules:
 
+- The testbed notes below are written for an agent that talks to the user. Where they
+  say to tell or ask the user, write it in plan or open_questions. Where they say to
+  read an artifact, reply with a repository read.
 - The catalog below is what exists, not what is free. Search before you answer.
 - Answer only with hardware a search returned as free, for the window that search
   asked about. Free on Tuesday does not mean free on Wednesday.
@@ -126,9 +129,16 @@ Rules:
   request is the value to expect.
 - When the change asked for names several items, change every one of them in this
   version, with its check, and keep the rest.
-- from_requirement names the requirement a check verifies. ssh_reachable and
-  dns_resolves verify no requirement; leave theirs null. Every other
-  from_requirement must name a requirement you listed.
+- from_requirement names the requirement a check verifies. ssh_reachable,
+  dns_resolves and the checks below verify no requirement; leave theirs null. Every
+  other from_requirement must name a requirement you listed.
+
+    nvidia_smi  the NVIDIA driver sees the GPUs, expect {"gpus": the count}
+    rocm_smi    the AMD driver sees the GPUs, expect {"gpus": the count}
+    path        a file or folder under the home directory exists, path the file or
+                folder, expect {"kind": "file"}, {"kind": "dir"} or {"kind": "any"}
+
+- Give each check a unique id of letters, digits, "-" and "_".
 - source says where a value came from, and each requirement carries its own:
 
     stated    the user named this value, in these words or an obvious synonym
@@ -233,15 +243,17 @@ Software:
   an editable install cannot be installed.
 - Check software with the check kind below, from_requirement set to its key:
 
-    system_package  package_installed, target the package, expected true
-    python_version  python_version, comparator version_eq, expected the version
-    pip_package     pip_package, target the package name, version_gte "0" or a version
-    node_version    node_version, comparator version_eq, expected the version
-    npm_package     npm_package, target the package name, version_gte "0" or a version
-    docker          docker_running, expected true, and docker_gpu with GPU access
+    system_package  package_installed, target the package, expect {"eq": true}
+    python_version  python_version, expect {"version_eq": the version}
+    pip_package     pip_package, target the package name, expect {"version_gte": "0"}
+                    or a version
+    node_version    node_version, expect {"version_eq": the version}
+    npm_package     npm_package, target the package name, expect {"version_gte": "0"}
+                    or a version
+    docker          docker_running, expect {"eq": true}, and docker_gpu with GPU access
     container       container_running, target the image, and port_listening with each
-                    port as target, both expected true
-    repository      git_head, target the path, comparator prefix, expected the ref
+                    port as target, both expect {"eq": true}
+    repository      git_head, path the repository's path, expect {"prefix": the ref}
 
 - When two ways to install something both meet the request, as a container or a
   Python environment, choose one and say so in open_questions.

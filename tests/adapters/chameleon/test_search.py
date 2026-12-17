@@ -76,7 +76,7 @@ def test_a_search_without_a_window_runs_from_now():
     assert "site_id" not in asked[0][1], "no site means every site"
 
 
-def test_only_available_nodes_are_counted():
+def test_available_and_reserved_nodes_are_counted():
     with serving(
         page(
             node("compute_zen3", "uc", "available"),
@@ -95,7 +95,7 @@ def test_only_available_nodes_are_counted():
         )
 
     assert [(c.site, c.compute, c.free) for c in candidates.items] == [
-        ("CHI@UC", "compute_zen3", 2)
+        ("CHI@UC", "compute_zen3", 3)
     ]
 
 

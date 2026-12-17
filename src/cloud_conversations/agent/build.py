@@ -191,9 +191,13 @@ def _inspected(events: list[Event]) -> list[str]:
 def _system_prompt(testbed: str, settings: Settings, knowledge: KnowledgeBase | None) -> str:
     prompts = bundle.default()
     policy = settings.agent_policy.strip()
+    facts = "\n\n".join(
+        text for name in ("failures.md", "leases.md") if (text := prompts.reference(testbed, name))
+    )
     parts = [
         prompts.prompt(testbed, "build", "instructions"),
         prompts.prompt(testbed, "build", "knowledge") if knowledge is not None else "",
+        f"About this testbed, for choosing an action:\n\n{facts}" if facts else "",
         f"Also:\n\n{policy}" if policy else "",
     ]
     return "\n".join(part for part in parts if part)

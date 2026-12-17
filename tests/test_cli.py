@@ -74,7 +74,7 @@ def test_run_software_installs_and_checks_it(monkeypatch, capsys, owner_env):
     code, msg = _main(["run", "--fixture", "software"], monkeypatch)
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "check   [PASS] numpy: expected '1', got '1.0.0'" in out.splitlines()
+    assert "check   [PASS] numpy: expect {'version_gte': '1'}, got '1.0.0'" in out.splitlines()
 
 
 def test_run_vm_end_to_end(monkeypatch, capsys, owner_env):
@@ -220,7 +220,8 @@ def test_build_checks_the_same_host_again_once_the_user_says_so(monkeypatch, own
     v1 = store.get_description(owner_env, run.description_id, 1)
     store.create_description(
         owner_env, "test", v1.requirements,
-        [c.model_copy(update={"expected": 1}) if c.kind == "cpu_count" else c for c in v1.rubric],
+        [c.model_copy(update={"expect": {"gte": 1}}) if c.kind == "cpu_count" else c
+         for c in v1.rubric],
         description_id=run.description_id, parent_version=1,
     )
 
@@ -921,10 +922,9 @@ def _describe_reply(action: str, **over) -> str:
             {"key": "node_type", "value": "compute_skylake", "source": "stated"},
             {"key": "os_release", "value": "Ubuntu 24.04", "source": "default"},
         ],
-        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                    "comparator": "eq"},
-                   {"id": "os", "kind": "os_release", "expected": "Ubuntu 24.04",
-                    "comparator": "prefix", "from_requirement": "os_release"}],
+        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}},
+                   {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 24.04"},
+                    "from_requirement": "os_release"}],
         **over}})
 
 
@@ -1118,8 +1118,7 @@ def test_the_resolved_image_carries_an_id_only_when_images_are_known(
         "site": "FAKE@BM", "duration_hours": 2,
         "items": [{"key": "node_type", "value": "compute_skylake", "source": "stated"},
                   {"key": "os_release", "value": "Ubuntu 24.04", "source": "default"}],
-        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                    "comparator": "eq"}],
+        "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}}],
     })
     adapter = FakeAdapter(sites=default_fake_sites(), config=FAST)
     args = (uuid.uuid4(), 1, uuid.uuid4(), 2)
@@ -1156,8 +1155,7 @@ def test_a_gpu_flavor_resolves_to_its_own_hardware(capsys):
             "site": "KVM@TACC", "duration_hours": 24,
             "items": [{"key": "flavor", "value": flavor, "source": "stated"},
                       {"key": "os_release", "value": "Ubuntu 24.04", "source": "default"}],
-            "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                        "comparator": "eq"}],
+            "rubric": [{"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}}],
         })
 
     catalog = get_catalog(caps, config)
@@ -1649,6 +1647,20 @@ def test_config_names_the_prompt_bundle(monkeypatch, tmp_path):
     _main(["capabilities", "--config", str(config)], monkeypatch)
 
     assert bundle.default().root == tmp_path / "bundle"
+
+
+def test_config_names_the_testbed_skills(monkeypatch, tmp_path):
+    from cloud_conversations import bundle
+
+    config = tmp_path / "config.toml"
+    config.write_text(f'[service]\nskills_dir = "{tmp_path}"\n')
+    _main(["capabilities", "--config", str(config)], monkeypatch)
+
+    with pytest.raises(bundle.BundleError) as raised:
+        bundle.default()
+    assert str(raised.value) == (
+        f"testbed-skills is missing from {tmp_path}; run git submodule update --init"
+    )
 
 
 def test_check_passes_an_imported_key_the_site_does_not_hold_yet(monkeypatch, capsys, tmp_path):

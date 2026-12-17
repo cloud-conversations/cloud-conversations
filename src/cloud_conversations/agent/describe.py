@@ -50,8 +50,8 @@ from cloud_conversations.environment.rules import unchecked
 from cloud_conversations.knowledge.retrieve import KnowledgeBase
 from cloud_conversations.llm.client import Model
 from cloud_conversations.schema.description import Requirements
+from cloud_conversations.schema.rubric import CheckResult
 from cloud_conversations.schema.search import Candidates, NodeQuery
-from cloud_conversations.validator.rubric import CheckResult
 
 _STEP: TypeAdapter[Step] = TypeAdapter(Step)
 
@@ -311,7 +311,8 @@ def _opening(
     host = (
         "What the last host measured, for each check:\n"
         + "".join(
-            f"  {r.check_id}: expected {r.expected!r}, measured {r.actual!r}\n" for r in measured
+            f"  {r.check_id}: expect {json.dumps(r.expect)}, measured {r.measured!r}\n"
+            for r in measured
         )
         + "\n"
         if measured else ""

@@ -213,10 +213,9 @@ def test_an_answer_to_an_open_question_appends_a_version(monkeypatch, owner_a, t
                 {"key": "os_release", "value": "Ubuntu 22.04", "source": "asked"},
             ],
             rubric=[
-                {"id": "ssh", "kind": "ssh_reachable", "expected": True,
-                 "comparator": "eq"},
-                {"id": "os", "kind": "os_release", "expected": "Ubuntu 22.04",
-                 "comparator": "prefix", "from_requirement": "os_release"},
+                {"id": "ssh", "kind": "ssh_reachable", "expect": {"eq": True}},
+                {"id": "os", "kind": "os_release", "expect": {"prefix": "Ubuntu 22.04"},
+                 "from_requirement": "os_release"},
             ],
         )],
     )

@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal, get_args
 
+from experiment_validator.rubric import DEFAULT_KINDS
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from cloud_conversations.environment.items import SETUP_KEYS, SetupKey, parse
-from cloud_conversations.validator.rubric import HostKind
 
 RequirementKey = Literal[
     "node_type",  # bare-metal
@@ -65,7 +65,7 @@ PLANNER_KEYS: frozenset[str] = frozenset(
 )
 
 # Check kinds that verify a requirement of the same name.
-VERIFIABLE_KEYS: frozenset[str] = frozenset(get_args(HostKind)) & frozenset(
+VERIFIABLE_KEYS: frozenset[str] = frozenset(DEFAULT_KINDS) & frozenset(
     get_args(RequirementKey)
 )
 

@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from experiment_validator import build_probe_script, parse_probe_output
 from pydantic import ValidationError
 
 import cloud_conversations.db.store as store
@@ -23,16 +24,16 @@ from cloud_conversations.environment.install import InstallSeconds
 from cloud_conversations.environment.items import NEEDS, SETUP_KEYS, parse, target
 from cloud_conversations.runner import sequential
 from cloud_conversations.schema.description import Requirement
+from cloud_conversations.schema.rubric import SOFTWARE_KINDS, Check, probe_rubric
 from cloud_conversations.schema.runs import RunState
 from cloud_conversations.steps.context import finishing_by
-from cloud_conversations.validator.probe import build_probe_script, parse_probe_output
-from cloud_conversations.validator.rubric import SOFTWARE_KINDS, Check
 from tests.conftest import BM_SITE, FAST
 
 _SETUP = Path(installer.__file__).with_name("setup.sh")
 
 
 def _stub(directory: Path, name: str, body: str) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
     path = directory / name
     path.write_text(f"#!/bin/sh\n{body}\n")
     path.chmod(0o755)
@@ -54,33 +55,28 @@ def _state(tmp_path: Path, settings: str, items: list[str]) -> Path:
 
 def test_a_port_check_takes_its_port_as_a_number():
     check = Check.model_validate(
-        {"id": "p", "kind": "port_listening", "target": 8888, "expected": True, "comparator": "eq"}
+        {"id": "p", "kind": "port_listening", "target": 8888, "expect": {"eq": True}}
     )
     assert check.target == "8888"
 
 
 def test_a_check_target_cannot_carry_a_command():
-    with pytest.raises(ValidationError, match="set the package_installed check's target"):
+    with pytest.raises(ValidationError, match="set target to a system package name"):
         Check(
-            id="jq", kind="package_installed", target="jq; rm -rf ~", expected=True,
-            comparator="eq",
+            id="jq", kind="package_installed", target="jq; rm -rf ~", expect={"eq": True},
         )
 
 
-def test_the_probe_reports_each_software_check(tmp_path):
-    _stub(tmp_path, "dpkg-query", '[ "$3" = jq ] && printf "install ok installed"')
-    rubric = [
-        Check(id="jq", kind="package_installed", target="jq", expected=True, comparator="eq"),
-        Check(id="curl", kind="package_installed", target="curl", expected=True, comparator="eq"),
-    ]
+def test_the_probe_reads_python_packages_from_the_venv(tmp_path):
+    _stub(tmp_path / "venv" / "bin", "python", "echo 2.4.1")
+    rubric = [Check(id="torch", kind="pip_package", target="torch", expect={"version_gte": "2"})]
 
     probed = subprocess.run(
-        ["sh", "-c", build_probe_script("example.org", "venv", rubric)],
-        capture_output=True, text=True, check=False, env=_path(tmp_path),
+        ["bash", "-c", build_probe_script(probe_rubric(rubric, "example.org", "venv"))],
+        capture_output=True, text=True, check=False, env={**os.environ, "HOME": str(tmp_path)},
     )
 
-    facts = parse_probe_output(probed.stdout)
-    assert (facts["package_installed jq"], facts["package_installed curl"]) == (True, False)
+    assert parse_probe_output(probed.stdout)["torch"] == "2.4.1"
 
 
 def test_a_pip_package_cannot_be_an_editable_install():
@@ -280,7 +276,7 @@ def _with(requirements, *items: Requirement, hours: int = 4):
 
 _JQ = Requirement(key="system_package", value="jq", source="stated")
 _JQ_CHECK = Check(
-    id="jq", kind="package_installed", target="jq", expected=True, comparator="eq",
+    id="jq", kind="package_installed", target="jq", expect={"eq": True},
     from_requirement="system_package",
 )
 

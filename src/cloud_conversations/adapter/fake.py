@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import shlex
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+
+from experiment_validator import build_probe_script
 
 import cloud_conversations.db.store as store
 from cloud_conversations.adapter.errors import (
@@ -35,8 +38,8 @@ from cloud_conversations.adapter.protocol import (
 from cloud_conversations.config import Config, KindFacts, Settings, resource_name
 from cloud_conversations.environment import items
 from cloud_conversations.schema.images import ImageRules
+from cloud_conversations.schema.rubric import probe_rubric
 from cloud_conversations.schema.search import Candidate, Candidates, NodeQuery
-from cloud_conversations.validator.probe import build_probe_script
 
 
 @dataclass
@@ -713,12 +716,13 @@ class FakeAdapter:
         cmd = command.strip()
         if cmd == "true":
             return ExecResult(stdout="", stderr="", exit_code=0)
-        probe = build_probe_script(
-            self._site(site).descriptor.dns_probe_host, self.settings(site).venv_dir, []
-        )
-        if cmd == probe or cmd.startswith(f"{probe}\n"):
+        probe = build_probe_script(probe_rubric(
+            [], self._site(site).descriptor.dns_probe_host, self.settings(site).venv_dir
+        )).removesuffix("}\n")
+        if cmd.startswith(probe):
+            checks = [shlex.split(line) for line in cmd.splitlines() if line.startswith("check_")]
             facts = [self._facts_for(inst).to_probe_stdout()]
-            facts += [_software_fact(inst, *line.split()) for line in _heredoc(cmd, "END_CHECKS")]
+            facts += [f"{c[1]}={_software_fact(inst, c[0][6:], c[-1])}" for c in checks]
             return ExecResult(stdout="\n".join(facts), stderr="", exit_code=0)
         if "<<'END_KEYS'" in cmd:
             added = _heredoc(cmd, "END_KEYS")
@@ -745,7 +749,7 @@ def _heredoc(command: str, end: str) -> list[str]:
 
 
 def _software_fact(inst: FakeInstance, kind: str, target: str) -> str:
-    """The line the probe prints for one software check."""
+    """The value the probe prints for one software check."""
 
     def item(key: str, first: str | None = None) -> list[str] | None:
         return next(
@@ -760,7 +764,7 @@ def _software_fact(inst: FakeInstance, kind: str, target: str) -> str:
     docker, container = item("docker"), item("container", target)
     repository = next((i for i in inst.software if i[0] == "repository" and i[3] == target), None)
     ports = {p for i in inst.software if i[0] == "container" for p in i[3].split(",")}
-    value = {
+    values: dict[str, str | bool] = {
         "package_installed": item("system_package", target) is not None,
         "python_version": f"{python[1]}.0" if python else "",
         "pip_package": "1.0.0" if pip else "",
@@ -771,9 +775,9 @@ def _software_fact(inst: FakeInstance, kind: str, target: str) -> str:
         "container_running": container is not None,
         "port_listening": target in ports,
         "git_head": repository[2] if repository else "",
-    }[kind]
-    shown = str(value).lower() if isinstance(value, bool) else value
-    return f"{kind}={shown}" if target == "-" else f"{kind} {target}={shown}"
+    }
+    value = values.get(kind, "")
+    return str(value).lower() if isinstance(value, bool) else value
 
 
 _NODE = NodeType(

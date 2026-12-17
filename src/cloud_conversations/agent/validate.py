@@ -47,9 +47,9 @@ from cloud_conversations.schema.description import (
     Requirements,
 )
 from cloud_conversations.schema.images import parse_release
+from cloud_conversations.schema.rubric import SOFTWARE_KINDS
 from cloud_conversations.schema.runs import SETTLED_STATES
 from cloud_conversations.schema.search import Candidates, NodeQuery
-from cloud_conversations.validator.rubric import SOFTWARE_KINDS
 
 # Fields that make one search different from another.
 _FILTERS: set[str] = set(NodeQuery.model_fields) - {"intent"}
@@ -452,6 +452,10 @@ def _rubric(proposed: ProposedDescription) -> list[str]:
         reasons.append(
             f"the rubric does not verify the {key} requirement; add a {key} check"
         )
+
+    ids = [check.id for check in proposed.rubric]
+    for repeated in sorted({i for i in ids if ids.count(i) > 1}):
+        reasons.append(f"two rubric checks have the id {repeated!r}; rename one")
 
     if not proposed.rubric:
         reasons.append("the rubric must contain at least one check")

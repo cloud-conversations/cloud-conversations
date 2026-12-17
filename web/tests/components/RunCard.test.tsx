@@ -11,8 +11,8 @@ const PASSED: Run = {
   state: "passed",
   resume_count: 0,
   results: [
-    { check_id: "ssh", kind: "ssh_reachable", expected: true, actual: true, passed: true },
-    { check_id: "cpus", kind: "cpu_count", expected: 24, actual: 12, passed: false },
+    { check_id: "ssh", kind: "ssh_reachable", expect: { eq: true }, measured: true, passed: true },
+    { check_id: "cpus", kind: "cpu_count", expect: { gte: 24 }, measured: 12, passed: false },
   ],
   connection: { host: "129.0.0.9", user: "cc", port: 22, expires_at: "2026-09-16T10:00:00Z" },
   failure: null,
@@ -107,10 +107,10 @@ describe("a run card", () => {
     serve({
       ...PASSED,
       results: [
-        { check_id: "jq", kind: "package_installed", target: "jq", expected: true, actual: true,
-          passed: true },
-        { check_id: "np", kind: "pip_package", target: "numpy", expected: "1", actual: null,
-          passed: false },
+        { check_id: "jq", kind: "package_installed", target: "jq", expect: { eq: true },
+          measured: true, passed: true },
+        { check_id: "np", kind: "pip_package", target: "numpy", expect: { version_gte: "1" },
+          measured: null, passed: false },
       ],
     });
 

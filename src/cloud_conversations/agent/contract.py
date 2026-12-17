@@ -11,8 +11,8 @@ from pydantic import Field
 
 from cloud_conversations.schema.description import Change, Note, Requirement, Source
 from cloud_conversations.schema.reply import Reply
+from cloud_conversations.schema.rubric import Check
 from cloud_conversations.schema.search import NodeQuery
-from cloud_conversations.validator.rubric import Check
 
 MAX_NOTES = 10
 

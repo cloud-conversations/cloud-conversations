@@ -21,7 +21,12 @@ function version(descriptionId: string, flavor: string, site = "KVM@TACC"): Vers
       duration_source: "default",
       items: [{ key: "flavor", value: flavor, source: "default" }],
     },
-    rubric: [{ id: "ssh", kind: "ssh_reachable", expected: true, comparator: "eq" }],
+    rubric: [
+      {
+        id: "ssh", stage: "env_setup", description: "ssh_reachable is true", kind: "ssh_reachable",
+        expect: { eq: true },
+      },
+    ],
     unsupported: [],
     open_questions: [],
   };

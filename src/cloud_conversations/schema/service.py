@@ -29,6 +29,8 @@ class Service(BaseModel):
 
     # Prompts and testbed guidance.
     bundle_dir: str = "bundle"
+    # A testbed-skills checkout.
+    skills_dir: str = "vendor/testbed-skills"
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     # A job is stopped at this many seconds.

@@ -26,7 +26,7 @@ from cloud_conversations.schema.description import (
     RequirementKey,
 )
 from cloud_conversations.schema.images import EPOCH
-from cloud_conversations.validator.rubric import CheckKind, Comparator
+from cloud_conversations.schema.rubric import CHECK_KINDS, COMPARATORS
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +125,8 @@ def get_catalog(
             for d in sorted(descriptors, key=lambda d: d.site)
         ],
         requirement_keys=list(get_args(RequirementKey)),
-        check_kinds=list(get_args(CheckKind)),
-        comparators=list(get_args(Comparator)),
+        check_kinds=list(CHECK_KINDS),
+        comparators=list(COMPARATORS),
         guidance=guidance_for(config, [d.site for d in descriptors]),
         constraints={"count": 1},
         retired={s: text for t in sorted(testbeds) for s, text in config.retired_at(t).items()},

@@ -40,6 +40,17 @@ export function shown(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+/** A check's comparator and the value it expects. */
+export function expectation(check: Check | CheckResult): { comparator: string; value: unknown } {
+  const [comparator = "", value] = Object.entries(check.expect)[0] ?? [];
+  return { comparator, value };
+}
+
+/** What a check measures, such as a package name or a folder. */
+export function subject(check: Check | CheckResult): string | null {
+  return check.target ?? check.path ?? null;
+}
+
 function field(value: unknown, name: string): string {
   const found = (value as Record<string, unknown> | null)?.[name];
   return found === undefined || found === null ? "" : String(found);
@@ -88,6 +99,6 @@ function itemTargets(item: Requirement): (string | null)[] {
 export function checksFor(item: Requirement, rubric: Check[]): Check[] {
   const targets = itemTargets(item);
   return rubric.filter(
-    (check) => check.from_requirement === item.key && targets.includes(check.target ?? null),
+    (check) => check.from_requirement === item.key && targets.includes(subject(check)),
   );
 }

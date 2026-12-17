@@ -548,6 +548,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "cryptography" },
+    { name = "experiment-validator" },
     { name = "openai" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
@@ -586,6 +587,7 @@ requires-dist = [
     { name = "ccauth", marker = "extra == 'integration'", git = "https://github.com/ChameleonCloud/ccauth.git?rev=7650b494eb79c6ac0beccac114081f88e22bb167" },
     { name = "chameleon-blazarclient", marker = "extra == 'integration'", specifier = ">=3.6.3,<3.6.4" },
     { name = "cryptography", specifier = ">=42" },
+    { name = "experiment-validator", git = "https://github.com/cloud-conversations/experiment-validator.git?rev=95335ef57085e7d96481a3bdde2c5f2cc179aed9" },
     { name = "fastapi", marker = "extra == 'service'", specifier = ">=0.110" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "langchain-text-splitters", marker = "extra == 'knowledge'", specifier = ">=0.3" },
@@ -862,6 +864,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/52/92/8a611141e42930c0f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4d/dd/8bc67e7d5ffc1d88aa5af511189dfb76dc4e1e5b808fab186146ef2663e5/executing-2.3.0-py3-none-any.whl", hash = "sha256:736e859c9f8701f11fcf516856f26f562e04776387824b43a35a1dfe21c84122", size = 29393, upload-time = "2026-10-10T14:06:02.777Z" },
 ]
+
+[[package]]
+name = "experiment-validator"
+version = "0.1.0"
+source = { git = "https://github.com/cloud-conversations/experiment-validator.git?rev=95335ef57085e7d96481a3bdde2c5f2cc179aed9#95335ef57085e7d96481a3bdde2c5f2cc179aed9" }
 
 [[package]]
 name = "fabric"
